@@ -91,18 +91,18 @@ namespace ConnPool.Tests.Factories
         public async Task BaseClassDefaults()
         {
             var f = new Minimal();
-            Conn c = await f.CreateAsync(default);
-            Assert.True(await f.ValidateAsync(c, default));
-            await f.ResetAsync(c, default);
+            Conn c = await f.CreateAsync(TestContext.Current.CancellationToken);
+            Assert.True(await f.ValidateAsync(c, TestContext.Current.CancellationToken));
+            await f.ResetAsync(c, TestContext.Current.CancellationToken);
             Assert.False(f.IsFatalError(new InvalidOperationException()));
-            await f.CloseAsync(c, default);                    // Dispose() the connection
+            await f.CloseAsync(c, TestContext.Current.CancellationToken);                    // Dispose() the connection
             Assert.True(c.Closed);
         }
 
         [Fact]
         public async Task BaseCloseWithoutDisposable()
         {
-            await new MinimalObject().CloseAsync(new object(), default);
+            await new MinimalObject().CloseAsync(new object(), TestContext.Current.CancellationToken);
         }
 
         [Fact]
@@ -114,9 +114,9 @@ namespace ConnPool.Tests.Factories
                 validate: (c, _) => Task.FromResult(true),
                 reset: (c, _) => { resets.Add(c); return Task.CompletedTask; },
                 isFatalError: e => e is ArgumentException);
-            Conn c = await f.CreateAsync(default);
-            Assert.True(await f.ValidateAsync(c, default));
-            await f.ResetAsync(c, default);
+            Conn c = await f.CreateAsync(TestContext.Current.CancellationToken);
+            Assert.True(await f.ValidateAsync(c, TestContext.Current.CancellationToken));
+            await f.ResetAsync(c, TestContext.Current.CancellationToken);
             Assert.Equal(new[] { c }, resets);
             Assert.True(f.IsFatalError(new ArgumentException()));
         }
@@ -125,11 +125,11 @@ namespace ConnPool.Tests.Factories
         public async Task CallableFactoryDefaultsWhenCallbacksOmitted()
         {
             var f = new AsyncCallableFactory<Conn>(_ => Task.FromResult(new Conn()));
-            Conn c = await f.CreateAsync(default);
-            Assert.True(await f.ValidateAsync(c, default));     // null validate -> true
-            await f.ResetAsync(c, default);                     // null reset -> no-op
+            Conn c = await f.CreateAsync(TestContext.Current.CancellationToken);
+            Assert.True(await f.ValidateAsync(c, TestContext.Current.CancellationToken));     // null validate -> true
+            await f.ResetAsync(c, TestContext.Current.CancellationToken);                     // null reset -> no-op
             Assert.False(f.IsFatalError(new InvalidOperationException()));
-            await f.CloseAsync(c, default);                     // falls back to Dispose()
+            await f.CloseAsync(c, TestContext.Current.CancellationToken);                     // falls back to Dispose()
             Assert.True(c.Closed);
         }
 
@@ -144,10 +144,10 @@ namespace ConnPool.Tests.Factories
                 validate: c => true,
                 reset: c => resets.Add(c),
                 isFatalError: e => e is ArgumentException);
-            Conn c = await f.CreateAsync(default);
-            Assert.True(await f.ValidateAsync(c, default));
-            await f.ResetAsync(c, default);
-            await f.CloseAsync(c, default);
+            Conn c = await f.CreateAsync(TestContext.Current.CancellationToken);
+            Assert.True(await f.ValidateAsync(c, TestContext.Current.CancellationToken));
+            await f.ResetAsync(c, TestContext.Current.CancellationToken);
+            await f.CloseAsync(c, TestContext.Current.CancellationToken);
             Assert.Equal(new[] { c }, resets);
             Assert.Equal(new[] { c }, closed);
             Assert.True(f.IsFatalError(new ArgumentException()));
@@ -157,10 +157,10 @@ namespace ConnPool.Tests.Factories
         public async Task FromSyncOmittingCallbacksUsesDefaults()
         {
             var f = AsyncCallableFactory<Conn>.FromSync(() => new Conn()); // null close/validate/reset
-            Conn c = await f.CreateAsync(default);
-            Assert.True(await f.ValidateAsync(c, default));     // null validate -> true
-            await f.ResetAsync(c, default);                     // null reset -> no-op
-            await f.CloseAsync(c, default);                     // null close -> Dispose()
+            Conn c = await f.CreateAsync(TestContext.Current.CancellationToken);
+            Assert.True(await f.ValidateAsync(c, TestContext.Current.CancellationToken));     // null validate -> true
+            await f.ResetAsync(c, TestContext.Current.CancellationToken);                     // null reset -> no-op
+            await f.CloseAsync(c, TestContext.Current.CancellationToken);                     // null close -> Dispose()
             Assert.True(c.Closed);
         }
     }

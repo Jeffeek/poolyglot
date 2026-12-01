@@ -1,0 +1,23 @@
+<Solution>
+  <Folder Name="/SolutionItems/">
+    <File Path=".editorconfig" />
+    <File Path=".gitignore" />
+    <File Path="CHANGELOG.md" />
+    <File Path="global.json" />
+    <File Path="lint.sh" />
+    <File Path="README.md" />
+    <File Path="run_tests.sh" />
+  </Folder>
+  <Folder Name="/SolutionItems/Examples/">
+    <Project Path="examples/examples.csproj" />
+  </Folder>
+  <Folder Name="/SolutionItems/fuzz/">
+    <Project Path="fuzz/ConnPool.Fuzz/ConnPool.Fuzz.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/ConnPool/ConnPool.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ConnPool.Tests/ConnPool.Tests.csproj" />
+  </Folder>
+</Solution>
