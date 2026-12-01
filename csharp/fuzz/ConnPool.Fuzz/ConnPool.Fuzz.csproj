@@ -2,7 +2,7 @@
 
   <!-- SharpFuzz (libFuzzer bridge) harness for the AsyncConnectionPool / AsyncCondition /
        AwaitShielded cancellation path (Pools/AsyncPrimitives.cs). Deliberately OUTSIDE
-       ConnPool.sln so `dotnet test ConnPool.sln` / run_tests.sh's coverlet 100% line+branch
+       ConnPool.slnx so `dotnet test` / run_tests.sh's 100% line
        gate never builds or measures it (same treatment as ../../examples).
 
        SharpFuzz needs libFuzzer-style byte-level instrumentation (via the `sharpfuzz` CLI
@@ -10,7 +10,7 @@
        this directory for the manual run steps. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

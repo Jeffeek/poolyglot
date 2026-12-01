@@ -10,7 +10,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 if [[ "${1:-}" == "-f" || "${1:-}" == "--fix" ]]; then
-  dotnet format ConnPool.sln
+  dotnet format ConnPool.slnx
   exit 0
 fi
 
@@ -18,4 +18,4 @@ fi
 dotnet build src/ConnPool/ConnPool.csproj -c Release -warnaserror
 # Report-only: formatting differences (never fail the gate on style).
 echo "--- format (report-only) ---"
-dotnet format ConnPool.sln --verify-no-changes || true
+dotnet format ConnPool.slnx --verify-no-changes || true

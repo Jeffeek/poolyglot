@@ -77,11 +77,11 @@ namespace ConnPool.Tests.Pools
             ConnectionPool<FakeConn> pool = Make(cfg: Helpers.QuietConfig() with { MaxSize = 1 });
             FakeConn held = pool.Acquire();
             FakeConn? got = null;
-            var t = Task.Run(() => { got = pool.Acquire(2); });
+            var t = Task.Run(() => { got = pool.Acquire(2); }, TestContext.Current.CancellationToken);
             Helpers.SpinUntil(() => pool.Stats().Waiting == 1);
             Assert.Equal(1, pool.Stats().Waiting);
             pool.Release(held);
-            t.Wait(2000);
+            t.Wait(2000, TestContext.Current.CancellationToken);
             Assert.Same(held, got);
         }
 
@@ -579,10 +579,10 @@ namespace ConnPool.Tests.Pools
             {
                 try { pool.Acquire(5); }
                 catch (PoolClosedError e) { lock (errors) errors.Add(e); }
-            });
+            }, TestContext.Current.CancellationToken);
             Helpers.SpinUntil(() => pool.Stats().Waiting == 1);
             pool.Close();
-            t.Wait(2000);
+            t.Wait(2000, TestContext.Current.CancellationToken);
             Assert.Single(errors);           // blocked caller was released
             Assert.False(held.Closed);       // in-use connection untouched...
             pool.Release(held);
@@ -682,9 +682,9 @@ namespace ConnPool.Tests.Pools
                 Thread.Sleep(50);
                 pool.Release(held);
                 released.Set();
-            });
+            }, TestContext.Current.CancellationToken);
             pool.Close(2);               // should block until the returner releases
-            t.Wait(2000);
+            t.Wait(2000, TestContext.Current.CancellationToken);
             Assert.True(released.IsSet);
             Assert.True(held.Closed);
             Assert.Equal(0, pool.Stats().InUse);
@@ -782,11 +782,11 @@ namespace ConnPool.Tests.Pools
             {
                 try { pool.Release(pool.Acquire(5)); }
                 catch { /* ignore */ }
-            });
+            }, TestContext.Current.CancellationToken);
             Helpers.SpinUntil(() => pool.Stats().Waiting >= 1);
             Assert.Throws<PoolExhaustedError>(() => pool.Acquire(5));
             pool.Release(held);
-            t.Wait(2000);
+            t.Wait(2000, TestContext.Current.CancellationToken);
         }
 
         // ----------------------------------------------------------------- lifecycle edges
@@ -875,7 +875,7 @@ namespace ConnPool.Tests.Pools
         {
             var pool = new BlockingMaintenancePool(Helpers.QuietConfig() with { MaintenanceInterval = 0.01 });
             pool.Open();
-            Assert.True(pool.Entered.Wait(2000));
+            Assert.True(pool.Entered.Wait(2000, TestContext.Current.CancellationToken));
             pool.Close(); // thread is inside RunMaintenance (alive) -> Join runs
             Assert.True(pool.Closed);
         }
@@ -907,10 +907,10 @@ namespace ConnPool.Tests.Pools
             ConnectionPool<FakeConn> pool = Make(cfg: Helpers.QuietConfig() with { MaxSize = 1, AcquireTimeout = null });
             FakeConn held = pool.Acquire();
             FakeConn? got = null;
-            var t = Task.Run(() => { got = pool.Acquire(); }); // Unset -> config null -> wait forever
+            var t = Task.Run(() => { got = pool.Acquire(); }, TestContext.Current.CancellationToken); // Unset -> config null -> wait forever
             Helpers.SpinUntil(() => pool.Stats().Waiting == 1);
             pool.Release(held);
-            t.Wait(2000);
+            t.Wait(2000, TestContext.Current.CancellationToken);
             Assert.Same(held, got);
         }
 

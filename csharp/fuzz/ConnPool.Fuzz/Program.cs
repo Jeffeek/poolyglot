@@ -5,7 +5,7 @@
 // cancellation-vs-notify race in AsyncCondition.WaitAsync get exercised with adversarial timing.
 //
 // Build/run (libFuzzer host only - see README.md): this project is intentionally outside
-// ConnPool.sln, so it never affects `dotnet test ConnPool.sln` / run_tests.sh's 100% gate.
+// ConnPool.slnx, so it never affects `dotnet test` / run_tests.sh's 100% gate.
 using System;
 using System.Collections.Generic;
 using System.Threading;

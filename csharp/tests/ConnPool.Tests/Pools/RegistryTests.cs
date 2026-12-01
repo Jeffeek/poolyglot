@@ -104,7 +104,7 @@ namespace ConnPool.Tests.Pools
 
             KeyedConn direct = await reg.AcquireAsync("a");
             AsyncConnectionPool<KeyedConn> pool = await reg.PoolAsync("a");
-            await pool.ReleaseAsync(direct);
+            await pool.ReleaseAsync(direct, cancellationToken: TestContext.Current.CancellationToken);
 
             bool ran = false;
             await reg.UseAsync("a", _ => { ran = true; return Task.CompletedTask; });

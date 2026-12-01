@@ -24,13 +24,13 @@ namespace ConnPool.Tests.Pools
             }
 
             Task<bool> waiter = RunWaiter();
-            await Task.Delay(30); // let the waiter enqueue its node and release the mutex
+            await Task.Delay(30, TestContext.Current.CancellationToken); // let the waiter enqueue its node and release the mutex
 
             // Grab the mutex before the waiter's timeout fires, so its ReacquireAsync blocks and the
             // (soon-to-be-cancelled) node stays in the list.
-            using (await cond.LockAsync())
+            using (await cond.LockAsync(TestContext.Current.CancellationToken))
             {
-                await Task.Delay(250); // let the 0.1s timeout cancel the waiter's TCS while it stays listed
+                await Task.Delay(250, TestContext.Current.CancellationToken); // let the 0.1s timeout cancel the waiter's TCS while it stays listed
                 cond.Notify();         // hits the cancelled, still-listed node -> TrySetResult returns false
             }
 

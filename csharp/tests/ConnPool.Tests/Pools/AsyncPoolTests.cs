@@ -31,9 +31,9 @@ namespace ConnPool.Tests.Pools
             return pool;
         }
 
-        public Task InitializeAsync() => Task.CompletedTask;
+        public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
-        public async Task DisposeAsync()
+        public async ValueTask DisposeAsync()
         {
             foreach (AsyncConnectionPool<FakeConn> pool in _pools)
             {
@@ -46,8 +46,8 @@ namespace ConnPool.Tests.Pools
         public async Task ReuseAndStats()
         {
             AsyncConnectionPool<FakeConn> pool = Make();
-            FakeConn a = await pool.UseAsync(c => Task.FromResult(c));
-            FakeConn b = await pool.UseAsync(c => Task.FromResult(c));
+            FakeConn a = await pool.UseAsync(c => Task.FromResult(c), cancellationToken: TestContext.Current.CancellationToken);
+            FakeConn b = await pool.UseAsync(c => Task.FromResult(c), cancellationToken: TestContext.Current.CancellationToken);
             Assert.Same(a, b);
             PoolStats s = pool.Stats();
             Assert.Equal((1, 2, 1, 0), (s.Created, s.Acquired, s.Idle, s.InUse));
@@ -57,21 +57,21 @@ namespace ConnPool.Tests.Pools
         public async Task TimeoutWhenExhausted()
         {
             AsyncConnectionPool<FakeConn> pool = Make(cfg: Helpers.QuietConfig() with { MaxSize = 1 });
-            FakeConn held = await pool.AcquireAsync();
-            await Assert.ThrowsAsync<PoolTimeoutError>(() => pool.AcquireAsync(0.05));
+            FakeConn held = await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken);
+            await Assert.ThrowsAsync<PoolTimeoutError>(() => pool.AcquireAsync(0.05, TestContext.Current.CancellationToken));
             Assert.Equal(1, pool.Stats().Timeouts);
-            await pool.ReleaseAsync(held);
+            await pool.ReleaseAsync(held, cancellationToken: TestContext.Current.CancellationToken);
         }
 
         [Fact]
         public async Task WaiterWokenByRelease()
         {
             AsyncConnectionPool<FakeConn> pool = Make(cfg: Helpers.QuietConfig() with { MaxSize = 1 });
-            FakeConn held = await pool.AcquireAsync();
-            Task<FakeConn> waiter = pool.AcquireAsync(2);
+            FakeConn held = await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken);
+            Task<FakeConn> waiter = pool.AcquireAsync(2, TestContext.Current.CancellationToken);
             await Helpers.SpinUntilAsync(() => pool.Stats().Waiting == 1);
             Assert.Equal(1, pool.Stats().Waiting);
-            await pool.ReleaseAsync(held);
+            await pool.ReleaseAsync(held, cancellationToken: TestContext.Current.CancellationToken);
             Assert.Same(held, await waiter);
         }
 
@@ -79,9 +79,9 @@ namespace ConnPool.Tests.Pools
         public async Task DoubleReleaseRejected()
         {
             AsyncConnectionPool<FakeConn> pool = Make();
-            FakeConn conn = await pool.AcquireAsync();
-            await pool.ReleaseAsync(conn);
-            await Assert.ThrowsAsync<InvalidReleaseError>(() => pool.ReleaseAsync(conn));
+            FakeConn conn = await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken);
+            await pool.ReleaseAsync(conn, cancellationToken: TestContext.Current.CancellationToken);
+            await Assert.ThrowsAsync<InvalidReleaseError>(() => pool.ReleaseAsync(conn, cancellationToken: TestContext.Current.CancellationToken));
         }
 
         [Fact]
@@ -89,25 +89,25 @@ namespace ConnPool.Tests.Pools
         {
             var clock = new ManualClock();
             AsyncConnectionPool<FakeConn> pool = Make(clock: clock, cfg: Helpers.QuietConfig() with { MaxLifetime = 10 });
-            FakeConn a = await pool.AcquireAsync();
-            await pool.ReleaseAsync(a);
+            FakeConn a = await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken);
+            await pool.ReleaseAsync(a, cancellationToken: TestContext.Current.CancellationToken);
             clock.Advance(11);
-            FakeConn b = await pool.AcquireAsync();
+            FakeConn b = await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken);
             Assert.NotSame(a, b);
             Assert.Equal(new[] { CloseReason.Expired }, _rec.ClosedSnapshot());
-            await pool.ReleaseAsync(b);
+            await pool.ReleaseAsync(b, cancellationToken: TestContext.Current.CancellationToken);
         }
 
         [Fact]
         public async Task ValidationAndErrorDiscard()
         {
             AsyncConnectionPool<FakeConn> pool = Make(cfg: Helpers.QuietConfig() with { ValidateAfterIdle = 0 });
-            FakeConn a = await pool.AcquireAsync();
-            await pool.ReleaseAsync(a);
+            FakeConn a = await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken);
+            await pool.ReleaseAsync(a, cancellationToken: TestContext.Current.CancellationToken);
             a.Healthy = false;
-            FakeConn b = await pool.AcquireAsync();
+            FakeConn b = await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken);
             Assert.NotSame(a, b);
-            await pool.ReleaseAsync(b);
+            await pool.ReleaseAsync(b, cancellationToken: TestContext.Current.CancellationToken);
 
             _inner.FatalTypes = new[] { typeof(ConnReset) };
             FakeConn captured = null!;
@@ -116,7 +116,7 @@ namespace ConnPool.Tests.Pools
                 captured = c;
                 await Task.Yield();
                 throw new ConnReset();
-            }));
+            }, cancellationToken: TestContext.Current.CancellationToken));
             Assert.True(captured.Closed);
         }
 
@@ -132,17 +132,17 @@ namespace ConnPool.Tests.Pools
                 Breaker = new BreakerConfig { FailureThreshold = 2, RecoveryTimeout = 30 },
             });
             // one breaker failure per logical acquire, not per retry attempt
-            await Assert.ThrowsAsync<ConnectionCreateError>(() => pool.AcquireAsync());
+            await Assert.ThrowsAsync<ConnectionCreateError>(() => pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken));
             Assert.Equal(2, inner.Attempts);
             Assert.Equal("closed", pool.Stats().BreakerState);
-            await Assert.ThrowsAsync<ConnectionCreateError>(() => pool.AcquireAsync());
+            await Assert.ThrowsAsync<ConnectionCreateError>(() => pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken));
             Assert.Equal(4, inner.Attempts);
-            await Assert.ThrowsAsync<CircuitOpenError>(() => pool.AcquireAsync());
+            await Assert.ThrowsAsync<CircuitOpenError>(() => pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken));
             Assert.Equal(4, inner.Attempts);
             Assert.Equal(0, pool.Stats().Size);
             clock.Advance(31);
             inner.FailAlways = false;
-            await pool.ReleaseAsync(await pool.AcquireAsync());
+            await pool.ReleaseAsync(await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken), cancellationToken: TestContext.Current.CancellationToken);
             Assert.Equal("closed", pool.Stats().BreakerState);
         }
 
@@ -150,7 +150,7 @@ namespace ConnPool.Tests.Pools
         public async Task CreateTimeoutIsEnforced()
         {
             AsyncConnectionPool<FakeConn> pool = Make(new AsyncFakeFactory(createDelay: 5), cfg: Helpers.QuietConfig() with { CreateTimeout = 0.05 });
-            await Assert.ThrowsAsync<ConnectionCreateError>(() => pool.AcquireAsync());
+            await Assert.ThrowsAsync<ConnectionCreateError>(() => pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken));
             Assert.Equal(0, pool.Stats().Size);
         }
 
@@ -158,15 +158,15 @@ namespace ConnPool.Tests.Pools
         public async Task CancelWhileWaitingDoesNotLeak()
         {
             AsyncConnectionPool<FakeConn> pool = Make(cfg: Helpers.QuietConfig() with { MaxSize = 1, AcquireTimeout = null });
-            FakeConn held = await pool.AcquireAsync();
+            FakeConn held = await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken);
             var cts = new CancellationTokenSource();
             Task<FakeConn> waiter = pool.AcquireAsync(cancellationToken: cts.Token);
             await Helpers.SpinUntilAsync(() => pool.Stats().Waiting == 1);
             cts.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await waiter);
             Assert.Equal(0, pool.Stats().Waiting);
-            await pool.ReleaseAsync(held);
-            Assert.Same(held, await pool.AcquireAsync(1));
+            await pool.ReleaseAsync(held, cancellationToken: TestContext.Current.CancellationToken);
+            Assert.Same(held, await pool.AcquireAsync(1, TestContext.Current.CancellationToken));
         }
 
         [Fact]
@@ -175,7 +175,7 @@ namespace ConnPool.Tests.Pools
             AsyncConnectionPool<FakeConn> pool = Make(new AsyncFakeFactory(createDelay: 5), cfg: Helpers.QuietConfig() with { MaxSize = 1, CreateTimeout = null });
             var cts = new CancellationTokenSource();
             Task<FakeConn> task = pool.AcquireAsync(cancellationToken: cts.Token);
-            await Task.Delay(20);
+            await Task.Delay(20, TestContext.Current.CancellationToken);
             cts.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await task);
             await Helpers.SpinUntilAsync(() => pool.Stats().Size == 0);
@@ -186,12 +186,12 @@ namespace ConnPool.Tests.Pools
         public async Task CloseWakesWaiters()
         {
             AsyncConnectionPool<FakeConn> pool = Make(cfg: Helpers.QuietConfig() with { MaxSize = 1, AcquireTimeout = null });
-            FakeConn held = await pool.AcquireAsync();
-            Task<FakeConn> waiter = pool.AcquireAsync();
+            FakeConn held = await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken);
+            Task<FakeConn> waiter = pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken);
             await Helpers.SpinUntilAsync(() => pool.Stats().Waiting == 1);
             await pool.CloseAsync();
             await Assert.ThrowsAsync<PoolClosedError>(async () => await waiter);
-            await pool.ReleaseAsync(held);
+            await pool.ReleaseAsync(held, cancellationToken: TestContext.Current.CancellationToken);
             Assert.True(held.Closed);
         }
 
@@ -235,7 +235,7 @@ namespace ConnPool.Tests.Pools
 
             Assert.True(pool.Closed);
             Assert.Null(pool.MaintenanceTask);
-            await Task.Delay(30);          // a maintenance interval would have ticked
+            await Task.Delay(30, TestContext.Current.CancellationToken);          // a maintenance interval would have ticked
             Assert.Null(pool.MaintenanceTask);
         }
 
@@ -257,7 +257,7 @@ namespace ConnPool.Tests.Pools
                 new AsyncCallableFactory<object>(_ => Task.FromResult(new object()), close: slowClose),
                 Helpers.QuietConfig() with { MaxSize = 2 }, new PoolListener[] { rec });
 
-            object conn = await pool.AcquireAsync();
+            object conn = await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken);
             var cts = new CancellationTokenSource();
             Task releasing = pool.ReleaseAsync(conn, discard: true, cancellationToken: cts.Token);
             await started.Task;                    // now suspended inside factory.CloseAsync()
@@ -311,7 +311,7 @@ namespace ConnPool.Tests.Pools
                 _ => Task.FromResult(new object()),
                 close: (c, _) => { closed.Add(c); return Task.CompletedTask; },
                 config: Helpers.QuietConfig());
-            await pool.UseAsync(_ => Task.CompletedTask);
+            await pool.UseAsync(_ => Task.CompletedTask, cancellationToken: TestContext.Current.CancellationToken);
             await pool.CloseAsync();
             Assert.Single(closed);
         }
@@ -321,11 +321,11 @@ namespace ConnPool.Tests.Pools
         {
             var shared = new object();
             var pool = AsyncConnectionPool<object>.FromCallables(_ => Task.FromResult(shared), config: Helpers.QuietConfig());
-            object first = await pool.AcquireAsync();
-            await Assert.ThrowsAsync<ConnectionCreateError>(() => pool.AcquireAsync());
+            object first = await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken);
+            await Assert.ThrowsAsync<ConnectionCreateError>(() => pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken));
             Assert.Equal(1, pool.Stats().Size);
             Assert.Equal(1, pool.Stats().Created);
-            await pool.ReleaseAsync(first);
+            await pool.ReleaseAsync(first, cancellationToken: TestContext.Current.CancellationToken);
             await pool.CloseAsync();
         }
 
@@ -333,16 +333,16 @@ namespace ConnPool.Tests.Pools
         public async Task ValidateIdleEvictsDeadConnections()
         {
             AsyncConnectionPool<FakeConn> pool = Make(cfg: Helpers.QuietConfig() with { ValidateIdle = true, MaxSize = 2 });
-            FakeConn a = await pool.AcquireAsync();
-            FakeConn b = await pool.AcquireAsync();
-            await pool.ReleaseAsync(a);
-            await pool.ReleaseAsync(b);
+            FakeConn a = await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken);
+            FakeConn b = await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken);
+            await pool.ReleaseAsync(a, cancellationToken: TestContext.Current.CancellationToken);
+            await pool.ReleaseAsync(b, cancellationToken: TestContext.Current.CancellationToken);
             Assert.Equal(2, pool.Stats().Idle);
             a.Healthy = false;
             await pool.RunMaintenanceAsync();
             Assert.Equal(1, pool.Stats().Idle);
             Assert.Contains(CloseReason.Unhealthy, _rec.ClosedSnapshot());
-            FakeConn c = await pool.UseAsync(x => Task.FromResult(x));
+            FakeConn c = await pool.UseAsync(x => Task.FromResult(x), cancellationToken: TestContext.Current.CancellationToken);
             Assert.Same(b, c);
         }
 
@@ -351,8 +351,8 @@ namespace ConnPool.Tests.Pools
         {
             var pool = new AsyncConnectionPool<FakeConn>(new AsyncFakeFactory()); // null config -> new PoolConfig()
             _pools.Add(pool);
-            FakeConn c = await pool.AcquireAsync();
-            await pool.ReleaseAsync(c);
+            FakeConn c = await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken);
+            await pool.ReleaseAsync(c, cancellationToken: TestContext.Current.CancellationToken);
             Assert.Equal(1, pool.Stats().Size);
         }
 
@@ -362,8 +362,8 @@ namespace ConnPool.Tests.Pools
             // A caller may inject its own Random (for deterministic jitter); it is used instead of a fresh one.
             var pool = new AsyncConnectionPool<FakeConn>(new AsyncFakeFactory(), rng: new Random(123));
             _pools.Add(pool);
-            FakeConn c = await pool.AcquireAsync();
-            await pool.ReleaseAsync(c);
+            FakeConn c = await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken);
+            await pool.ReleaseAsync(c, cancellationToken: TestContext.Current.CancellationToken);
             Assert.Equal(1, pool.Stats().Size);
         }
 
@@ -380,8 +380,8 @@ namespace ConnPool.Tests.Pools
                     return true;  // the connection itself is fine
                 });
             pool = Make(factory, cfg: Helpers.QuietConfig() with { ValidateIdle = true });
-            FakeConn a = await pool.AcquireAsync();
-            await pool.ReleaseAsync(a);
+            FakeConn a = await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken);
+            await pool.ReleaseAsync(a, cancellationToken: TestContext.Current.CancellationToken);
             await pool.RunMaintenanceAsync();
             Assert.Contains(CloseReason.PoolClosed, _rec.ClosedSnapshot());
         }
@@ -396,8 +396,8 @@ namespace ConnPool.Tests.Pools
                 AcquireTimeout = null,
                 CreateTimeout = null,
             });
-            FakeConn c = await pool.AcquireAsync();
-            await pool.ReleaseAsync(c);
+            FakeConn c = await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken);
+            await pool.ReleaseAsync(c, cancellationToken: TestContext.Current.CancellationToken);
             Assert.Equal(1, pool.Stats().Created);
         }
 
@@ -411,7 +411,7 @@ namespace ConnPool.Tests.Pools
                     AcquireTimeout = null,
                     Retry = new RetryPolicy { MaxAttempts = 3, BaseDelay = 1, Jitter = 0 },
                 });
-            FakeConn c = await pool.AcquireAsync();  // 1st create fails -> sleep -> 2nd succeeds
+            FakeConn c = await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken);  // 1st create fails -> sleep -> 2nd succeeds
             Assert.Equal(2, inner.Attempts);
             Assert.NotNull(c);
         }
@@ -425,7 +425,7 @@ namespace ConnPool.Tests.Pools
             {
                 Retry = RetryPolicy.NoRetry,
             });
-            var ex = await Assert.ThrowsAsync<ConnectionCreateError>(() => pool.AcquireAsync());
+            var ex = await Assert.ThrowsAsync<ConnectionCreateError>(() => pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken));
             Assert.Contains("ConnErr", ex.Message);
         }
 
@@ -434,24 +434,24 @@ namespace ConnPool.Tests.Pools
         {
             var clock = new ManualClock();
             AsyncConnectionPool<FakeConn> pool = Make(clock: clock, cfg: Helpers.QuietConfig() with { LeakDetectionTimeout = 10 });
-            FakeConn conn = await pool.AcquireAsync();
+            FakeConn conn = await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken);
             clock.Advance(11);
             await pool.RunMaintenanceAsync();
             await pool.RunMaintenanceAsync();
             Assert.Equal(1, pool.Stats().Leaks);
-            await pool.ReleaseAsync(conn);
+            await pool.ReleaseAsync(conn, cancellationToken: TestContext.Current.CancellationToken);
         }
 
         [Fact]
         public async Task GracefulDrainWaitsForInUse()
         {
             AsyncConnectionPool<FakeConn> pool = Make(cfg: Helpers.QuietConfig() with { MaxSize = 2 });
-            FakeConn held = await pool.AcquireAsync();
+            FakeConn held = await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken);
             Task returner = Task.Run(async () =>
             {
                 await Task.Delay(50);
                 await pool.ReleaseAsync(held);
-            });
+            }, TestContext.Current.CancellationToken);
             await pool.CloseAsync(2);
             await returner;
             Assert.True(held.Closed);
@@ -462,11 +462,11 @@ namespace ConnPool.Tests.Pools
         public async Task DrainTimeoutGivesUp()
         {
             AsyncConnectionPool<FakeConn> pool = Make(cfg: Helpers.QuietConfig() with { MaxSize = 1 });
-            FakeConn held = await pool.AcquireAsync();
+            FakeConn held = await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken);
             await pool.CloseAsync(0.05);
             Assert.Equal(1, pool.Stats().InUse);
             Assert.False(held.Closed);
-            await pool.ReleaseAsync(held);
+            await pool.ReleaseAsync(held, cancellationToken: TestContext.Current.CancellationToken);
             Assert.True(held.Closed);
         }
 
@@ -483,10 +483,10 @@ namespace ConnPool.Tests.Pools
         public async Task DrainZeroTimeoutReturnsImmediately()
         {
             AsyncConnectionPool<FakeConn> pool = Make(cfg: Helpers.QuietConfig() with { MaxSize = 1 });
-            FakeConn held = await pool.AcquireAsync();
+            FakeConn held = await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken);
             await pool.CloseAsync(0);
             Assert.Equal(1, pool.Stats().InUse);
-            await pool.ReleaseAsync(held);
+            await pool.ReleaseAsync(held, cancellationToken: TestContext.Current.CancellationToken);
         }
 
         [Fact]
@@ -502,8 +502,8 @@ namespace ConnPool.Tests.Pools
         {
             var clock = new ManualClock();
             AsyncConnectionPool<FakeConn> pool = Make(clock: clock, cfg: Helpers.QuietConfig() with { MaxIdleTime = 10 });
-            FakeConn a = await pool.AcquireAsync();
-            await pool.ReleaseAsync(a);
+            FakeConn a = await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken);
+            await pool.ReleaseAsync(a, cancellationToken: TestContext.Current.CancellationToken);
             clock.Advance(11);
             await pool.RunMaintenanceAsync();
             Assert.Equal(0, pool.Stats().Idle);
@@ -514,9 +514,9 @@ namespace ConnPool.Tests.Pools
         public async Task MaxWaitersFailsFast()
         {
             AsyncConnectionPool<FakeConn> pool = Make(cfg: Helpers.QuietConfig() with { MaxSize = 1, MaxWaiters = 0, AcquireTimeout = 5 });
-            FakeConn held = await pool.AcquireAsync();
-            await Assert.ThrowsAsync<PoolExhaustedError>(() => pool.AcquireAsync());
-            await pool.ReleaseAsync(held);
+            FakeConn held = await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken);
+            await Assert.ThrowsAsync<PoolExhaustedError>(() => pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken));
+            await pool.ReleaseAsync(held, cancellationToken: TestContext.Current.CancellationToken);
         }
 
         [Fact]
@@ -525,7 +525,7 @@ namespace ConnPool.Tests.Pools
             AsyncConnectionPool<FakeConn> pool = Make(new AsyncCallableFactory<FakeConn>(
                 _ => Task.FromResult(new FakeConn()),
                 close: (c, _) => throw new System.IO.IOException("close boom")));
-            await pool.ReleaseAsync(await pool.AcquireAsync(), discard: true);
+            await pool.ReleaseAsync(await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken), discard: true, cancellationToken: TestContext.Current.CancellationToken);
             Assert.Equal(0, pool.Stats().Size);
             Assert.Equal(new[] { CloseReason.Discarded }, _rec.ClosedSnapshot());
         }
@@ -536,7 +536,7 @@ namespace ConnPool.Tests.Pools
             AsyncConnectionPool<FakeConn> pool = Make(new AsyncCallableFactory<FakeConn>(
                 _ => Task.FromResult(new FakeConn()),
                 reset: (c, _) => throw new InvalidOperationException("reset boom")));
-            await pool.ReleaseAsync(await pool.AcquireAsync());
+            await pool.ReleaseAsync(await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken), cancellationToken: TestContext.Current.CancellationToken);
             Assert.Equal(new[] { CloseReason.ResetFailed }, _rec.ClosedSnapshot());
         }
 
@@ -546,8 +546,8 @@ namespace ConnPool.Tests.Pools
             AsyncConnectionPool<FakeConn> pool = Make(new AsyncCallableFactory<FakeConn>(
                 _ => Task.FromResult(new FakeConn()),
                 reset: (c, _) => throw new OperationCanceledException()));
-            FakeConn a = await pool.AcquireAsync();
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pool.ReleaseAsync(a));
+            FakeConn a = await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pool.ReleaseAsync(a, cancellationToken: TestContext.Current.CancellationToken));
             Assert.Equal(new[] { CloseReason.Error }, _rec.ClosedSnapshot());
         }
 
@@ -558,12 +558,12 @@ namespace ConnPool.Tests.Pools
                 new AsyncCallableFactory<FakeConn>(_ => Task.FromResult(new FakeConn()),
                     validate: (c, _) => throw new InvalidOperationException("ping boom")),
                 cfg: Helpers.QuietConfig() with { ValidateAfterIdle = 0 });
-            FakeConn a = await pool.AcquireAsync();
-            await pool.ReleaseAsync(a);
-            FakeConn b = await pool.AcquireAsync();
+            FakeConn a = await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken);
+            await pool.ReleaseAsync(a, cancellationToken: TestContext.Current.CancellationToken);
+            FakeConn b = await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken);
             Assert.NotSame(a, b);
             Assert.Equal(new[] { CloseReason.Unhealthy }, _rec.ClosedSnapshot());
-            await pool.ReleaseAsync(b);
+            await pool.ReleaseAsync(b, cancellationToken: TestContext.Current.CancellationToken);
         }
 
         [Fact]
@@ -573,9 +573,9 @@ namespace ConnPool.Tests.Pools
                 new AsyncCallableFactory<FakeConn>(_ => Task.FromResult(new FakeConn()),
                     validate: (c, _) => throw new OperationCanceledException()),
                 cfg: Helpers.QuietConfig() with { ValidateAfterIdle = 0 });
-            FakeConn a = await pool.AcquireAsync();
-            await pool.ReleaseAsync(a);
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pool.AcquireAsync());
+            FakeConn a = await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken);
+            await pool.ReleaseAsync(a, cancellationToken: TestContext.Current.CancellationToken);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken));
             Assert.Equal(new[] { CloseReason.Error }, _rec.ClosedSnapshot());
         }
 
@@ -590,7 +590,7 @@ namespace ConnPool.Tests.Pools
                 Retry = new RetryPolicy { MaxAttempts = 3, BaseDelay = 10, Jitter = 0 },
                 Breaker = new BreakerConfig { FailureThreshold = 1 },
             });
-            await Assert.ThrowsAsync<PoolTimeoutError>(() => pool.AcquireAsync());
+            await Assert.ThrowsAsync<PoolTimeoutError>(() => pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken));
             Assert.Equal("closed", pool.Stats().BreakerState);
         }
 
@@ -603,7 +603,7 @@ namespace ConnPool.Tests.Pools
                 AcquireTimeout = 5,
                 Breaker = new BreakerConfig { FailureThreshold = 1 },
             });
-            await Assert.ThrowsAsync<ConnectionCreateError>(() => pool.AcquireAsync());
+            await Assert.ThrowsAsync<ConnectionCreateError>(() => pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken));
             Assert.Equal("open", pool.Stats().BreakerState);
         }
 
@@ -616,7 +616,7 @@ namespace ConnPool.Tests.Pools
                 AcquireTimeout = 0.05,
                 Breaker = new BreakerConfig { FailureThreshold = 1 },
             });
-            await Assert.ThrowsAsync<PoolTimeoutError>(() => pool.AcquireAsync());
+            await Assert.ThrowsAsync<PoolTimeoutError>(() => pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken));
             Assert.Equal("closed", pool.Stats().BreakerState);
         }
 
@@ -648,14 +648,14 @@ namespace ConnPool.Tests.Pools
             Task<FakeConn> task = pool.AcquireAsync(cancellationToken: cts.Token);
             await built.Task;                   // parked inside create(); slot reserved
 
-            AsyncCondition.Releaser holder = await pool.Cond.LockAsync(); // force RegisterNew's lock to block
+            AsyncCondition.Releaser holder = await pool.Cond.LockAsync(TestContext.Current.CancellationToken); // force RegisterNew's lock to block
             try
             {
                 // Cancel BEFORE RegisterNew runs: its lock-wait then observes an already-cancelled
                 // token while the lock is still held, so there is no Cancel/Release race.
                 cts.Cancel();
                 proceed.TrySetResult(true);     // create() returns -> RegisterNew blocks on the held lock
-                await Task.Delay(50);           // let the cancellation unwind while we still hold the lock
+                await Task.Delay(50, TestContext.Current.CancellationToken);           // let the cancellation unwind while we still hold the lock
             }
             finally
             {
@@ -668,7 +668,7 @@ namespace ConnPool.Tests.Pools
             Assert.Equal(0, pool.Stats().Size); // slot accounting restored
             Assert.Equal(0, pool.Stats().Idle);
             Assert.Equal(0, pool.Stats().Created); // never adopted -> not counted
-            FakeConn reused = await pool.UseAsync(async c => { await Task.Yield(); return c; });
+            FakeConn reused = await pool.UseAsync(async c => { await Task.Yield(); return c; }, cancellationToken: TestContext.Current.CancellationToken);
             Assert.False(reused.Closed);        // pool still usable
             await pool.CloseAsync();
         }
@@ -719,8 +719,8 @@ namespace ConnPool.Tests.Pools
 
                 // Race factory.CloseAsync() finishing against the external cancellation, matching
                 // AwaitShielded's real concurrent-completion window.
-                var t1 = Task.Run(() => closeGate.TrySetResult(true));
-                var t2 = Task.Run(() => cts.Cancel());
+                var t1 = Task.Run(() => closeGate.TrySetResult(true), TestContext.Current.CancellationToken);
+                var t2 = Task.Run(() => cts.Cancel(), TestContext.Current.CancellationToken);
                 await Task.WhenAll(t1, t2);
 
                 Exception observed;
@@ -754,7 +754,7 @@ namespace ConnPool.Tests.Pools
                 throw new ConnErr("down");
             });
             pool = Make(factory, cfg: Helpers.QuietConfig() with { Retry = new RetryPolicy { MaxAttempts = 3, BaseDelay = 0, Jitter = 0 } });
-            await Assert.ThrowsAsync<PoolClosedError>(() => pool.AcquireAsync());
+            await Assert.ThrowsAsync<PoolClosedError>(() => pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken));
         }
 
         [Fact]
@@ -766,7 +766,7 @@ namespace ConnPool.Tests.Pools
                 async ct => { var c = new FakeConn(); made.Add(c); await pool.CloseAsync(); return c; },
                 close: (c, _) => { c.Closed = true; return Task.CompletedTask; });
             pool = Make(factory);
-            await Assert.ThrowsAsync<PoolClosedError>(() => pool.AcquireAsync());
+            await Assert.ThrowsAsync<PoolClosedError>(() => pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken));
             Assert.True(made.Count > 0 && made[0].Closed);
         }
 
@@ -812,7 +812,7 @@ namespace ConnPool.Tests.Pools
             var pool = new BoomMaintenancePool(Helpers.QuietConfig() with { MaintenanceInterval = 0.01 });
             await pool.OpenAsync();
             await Helpers.SpinUntilAsync(() => pool.Calls > 0);
-            await Task.Delay(30);
+            await Task.Delay(30, TestContext.Current.CancellationToken);
             Assert.True(pool.Calls >= 1);
             await pool.CloseAsync();
         }
@@ -837,7 +837,7 @@ namespace ConnPool.Tests.Pools
             {
                 await Task.Yield();
                 throw new ArgumentException();
-            }));
+            }, cancellationToken: TestContext.Current.CancellationToken));
             Assert.Equal(1, pool.Stats().Idle);
         }
 
@@ -845,7 +845,7 @@ namespace ConnPool.Tests.Pools
         public async Task AsyncLeaseReleasesOnDispose()
         {
             AsyncConnectionPool<FakeConn> pool = Make();
-            await using (AsyncConnectionPool<FakeConn>.AsyncLease lease = await pool.ConnectionAsync())
+            await using (AsyncConnectionPool<FakeConn>.AsyncLease lease = await pool.ConnectionAsync(cancellationToken: TestContext.Current.CancellationToken))
             {
                 Assert.NotNull(lease.Value);
             }
@@ -886,7 +886,7 @@ namespace ConnPool.Tests.Pools
             // drops expired 'a' via a shielded Destroy that completes under a cancellable (live) token
             FakeConn b = await pool.AcquireAsync(cancellationToken: cts.Token);
             Assert.NotSame(a, b);
-            await pool.ReleaseAsync(b);
+            await pool.ReleaseAsync(b, cancellationToken: TestContext.Current.CancellationToken);
         }
 
         [Fact]
@@ -899,7 +899,7 @@ namespace ConnPool.Tests.Pools
         public async Task LeakWarningWhenNotClosed()
         {
             var pool = new AsyncConnectionPool<FakeConn>(new AsyncFakeFactory(), Helpers.QuietConfig());
-            await pool.AcquireAsync();
+            await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken);
             Assert.True(pool.WarnIfLeaked());
             await pool.CloseAsync();
             Assert.False(pool.WarnIfLeaked());
