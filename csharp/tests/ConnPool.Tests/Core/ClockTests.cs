@@ -18,7 +18,7 @@ namespace ConnPool.Tests.Core
         [Fact]
         public async Task AsyncSleep()
         {
-            await new SystemClock().AsyncSleepAsync(0.001);
+            await new SystemClock().AsyncSleepAsync(0.001, TestContext.Current.CancellationToken);
         }
     }
 
@@ -39,7 +39,7 @@ namespace ConnPool.Tests.Core
         public async Task AsyncSleepAdvances()
         {
             var clock = new ManualClock(0.0);
-            await clock.AsyncSleepAsync(3);
+            await clock.AsyncSleepAsync(3, TestContext.Current.CancellationToken);
             Assert.Equal(3.0, clock.Monotonic());
         }
     }

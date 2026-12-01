@@ -62,6 +62,10 @@
     "fuzz": "tsx fuzz/async-primitives.fuzz.ts",
     "prepublishOnly": "npm run typecheck && npm run build"
   },
+  "overrides": {
+    "glob": "^13.0.7",
+    "minimatch": "^11.0.1"
+  },
   "devDependencies": {
     "@biomejs/biome": "^2.6.3",
     "@types/node": "^26.6.5",

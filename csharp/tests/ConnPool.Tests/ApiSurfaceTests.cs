@@ -119,8 +119,8 @@ namespace ConnPool.Tests
         public async Task DefaultCloseDisposesAsyncDisposable()
         {
             var f = new MinimalFactory();
-            AsyncDisposableConn c = await f.CreateAsync(default);
-            await f.CloseAsync(c, default);
+            AsyncDisposableConn c = await f.CreateAsync(TestContext.Current.CancellationToken);
+            await f.CloseAsync(c, TestContext.Current.CancellationToken);
             Assert.True(c.Disposed);
         }
     }

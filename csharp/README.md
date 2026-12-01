@@ -150,9 +150,9 @@ wait that long (`0` = don't wait).
 
 ``` cmd
 dotnet build src/ConnPool/ConnPool.csproj          # the library (netstandard2.1)
-dotnet test                                         # 181 tests (net8.0 + net10.0)
-./run_tests.sh                                       # tests under coverage (gate: 100% line + branch)
-./run_tests.sh -m                                    # ...also list any uncovered lines / branches
+dotnet test                                         # 193 tests (net10.0 + net11.0), xUnit.net v3 under MTP
+./run_tests.sh                                       # tests under coverage (gate: 100% line)
+./run_tests.sh -m                                    # ...also list any uncovered lines
 dotnet run --project examples                        # runnable SQLite demo
 ./lint.sh                                            # Roslyn analyzers as errors (gate) + dotnet format report
 ./lint.sh -f                                         # ...auto-format

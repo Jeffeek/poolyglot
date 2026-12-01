@@ -24,18 +24,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Harden the runner
-        uses: step-security/harden-runner@dc2769abcc0fcfbadfc1df54081c1608579ef6b2 # v2.22.2
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           use-policy-store: true
           api-key: ${{ secrets.STEP_SECURITY_API_KEY }}
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up .NET
-        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
+          # 10 + 11 for the test matrix TFMs (11 also drives
+          # the MTP `dotnet test` runner selected in global.json).
           dotnet-version: |
-            8.0.x
             10.0.x
+            11.0.x
       - name: Build (library, netstandard2.1)
         run: dotnet build src/ConnPool/ConnPool.csproj -c Release
       - name: Tests + coverage gate (100% line)
@@ -43,10 +45,10 @@ jobs:
       - name: Build + run examples
         run: |
           dotnet build examples/examples.csproj -c Release
-          dotnet run --project examples --no-build -c Release --framework net8.0
+          dotnet run --project examples --no-build -c Release --framework net11.0
 
-      # run_tests.sh writes cobertura per target framework; flag=csharp keeps it separate
-      # from the Python flag on Codecov.
+      # Microsoft.Testing.Extensions.CodeCoverage writes cobertura to tests/.../coverage;
+      # flag=csharp keeps it separate from the Python flag on Codecov.
       - name: Upload coverage to Codecov
         uses: step-security/codecov-action@367bf7e789f1b8e452a759be81c791de8d69b2f6 # v7.1.1
         with:
@@ -60,20 +62,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Harden the runner
-        uses: step-security/harden-runner@dc2769abcc0fcfbadfc1df54081c1608579ef6b2 # v2.22.2
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           use-policy-store: true
           api-key: ${{ secrets.STEP_SECURITY_API_KEY }}
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up .NET
-        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: |
-            8.0.x
             10.0.x
+            11.0.x
       - name: Lint gate (Roslyn analyzers as errors)
         run: dotnet build src/ConnPool/ConnPool.csproj -c Release -warnaserror
       - name: Format check (warn-only)
         continue-on-error: true
-        run: dotnet format ConnPool.sln --verify-no-changes
+        run: dotnet format ConnPool.slnx --verify-no-changes

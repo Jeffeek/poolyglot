@@ -47,7 +47,7 @@ namespace ConnPool.Tests.Pools
                     case 0:
                         try
                         {
-                            held.Add(await pool.AcquireAsync());
+                            held.Add(await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken));
                         }
                         catch (PoolTimeoutError) { /* exhausted under contention - expected */ }
                         break;
@@ -57,7 +57,7 @@ namespace ConnPool.Tests.Pools
                         {
                             var conn = held[^1];
                             held.RemoveAt(held.Count - 1);
-                            await pool.ReleaseAsync(conn);
+                            await pool.ReleaseAsync(conn, cancellationToken: TestContext.Current.CancellationToken);
                         }
                         break;
 
@@ -93,7 +93,7 @@ namespace ConnPool.Tests.Pools
 
             foreach (var conn in held)
             {
-                try { await pool.ReleaseAsync(conn); }
+                try { await pool.ReleaseAsync(conn, cancellationToken: TestContext.Current.CancellationToken); }
                 catch (InvalidReleaseError) { /* already released on a cancelled-but-completed path */ }
             }
 
@@ -111,7 +111,7 @@ namespace ConnPool.Tests.Pools
         {
             await using AsyncConnectionPool<FakeConn> pool = MakePool(maxSize: 1);
             await pool.OpenAsync();
-            FakeConn first = await pool.AcquireAsync();
+            FakeConn first = await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             using var cts = new CancellationTokenSource();
             cts.Cancel();
@@ -123,7 +123,7 @@ namespace ConnPool.Tests.Pools
             Assert.Equal(0, stats.Idle);
             Assert.Equal(1, stats.InUse);
 
-            await pool.ReleaseAsync(first);
+            await pool.ReleaseAsync(first, cancellationToken: TestContext.Current.CancellationToken);
         }
 
         /// <summary>
@@ -136,7 +136,7 @@ namespace ConnPool.Tests.Pools
         {
             await using AsyncConnectionPool<FakeConn> pool = MakePool(maxSize: 1);
             await pool.OpenAsync();
-            FakeConn conn = await pool.AcquireAsync();
+            FakeConn conn = await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             using var cts = new CancellationTokenSource();
             cts.Cancel();
@@ -164,14 +164,14 @@ namespace ConnPool.Tests.Pools
         {
             await using AsyncConnectionPool<FakeConn> pool = MakePool(maxSize: 1);
             await pool.OpenAsync();
-            FakeConn held = await pool.AcquireAsync();
+            FakeConn held = await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             Task<FakeConn>[] waiters = new Task<FakeConn>[5];
             for (int i = 0; i < waiters.Length; i++)
-                waiters[i] = pool.AcquireAsync(timeout: 2.0);
+                waiters[i] = pool.AcquireAsync(timeout: 2.0, cancellationToken: TestContext.Current.CancellationToken);
 
             await Helpers.SpinUntilAsync(() => pool.Stats().Waiting == waiters.Length);
-            await pool.ReleaseAsync(held);
+            await pool.ReleaseAsync(held, cancellationToken: TestContext.Current.CancellationToken);
 
             // Drain the waiters by repeatedly releasing whichever one completes next, freeing the
             // slot for the next queued waiter in turn.
@@ -181,7 +181,7 @@ namespace ConnPool.Tests.Pools
                 Task<FakeConn> done = await Task.WhenAny(pending);
                 pending.Remove(done);
                 FakeConn c = await done;
-                await pool.ReleaseAsync(c);
+                await pool.ReleaseAsync(c, cancellationToken: TestContext.Current.CancellationToken);
             }
 
             PoolStats stats = pool.Stats();
