@@ -120,7 +120,7 @@ jobs:
       # --- CodeQL: deeper security suite + skip tests/examples/build output noise ---
       # build-mode is derived from the language: the compiled languages build manually below.
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ (matrix.language == 'csharp' || matrix.language == 'java-kotlin' || matrix.language == 'go') && 'manual' || 'none' }}
@@ -152,7 +152,7 @@ jobs:
         working-directory: go
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: "/language:${{ matrix.language }}"
 
