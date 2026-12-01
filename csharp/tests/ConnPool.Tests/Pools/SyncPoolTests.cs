@@ -221,6 +221,28 @@ namespace ConnPool.Tests.Pools
             Assert.Equal(0, pool.Stats().InUse);
         }
 
+        [Fact]
+        public void DuplicateConnectionDetectedAgainstIdleEntry()
+        {
+            // RegisterNew short-circuits on _checkedOut before scanning _idle, so the idle-scan
+            // branch is only reached when the duplicate is parked, not borrowed. Force exactly
+            // that: the 2nd Create releases the 1st connection (parking it in _idle) and then
+            // hands the pool that same object - deterministic, no timing race.
+            var shared = new FakeConn();
+            ConnectionPool<FakeConn> pool = null!;
+            FakeConn first = null!;
+            var creates = 0;
+            var factory = new CallableFactory<FakeConn>(() =>
+            {
+                if (++creates == 2)
+                    pool.Release(first);
+                return shared;
+            });
+            pool = Make(factory, cfg: Helpers.QuietConfig() with { MaxSize = 2 });
+            first = pool.Acquire();
+            Assert.Throws<ConnectionCreateError>(() => pool.Acquire());
+        }
+
         // ----------------------------------------------------------------- rotation
         [Fact]
         public void ExpiredConnectionIsNotReused()

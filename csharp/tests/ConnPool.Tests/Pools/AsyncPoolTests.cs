@@ -330,6 +330,31 @@ namespace ConnPool.Tests.Pools
         }
 
         [Fact]
+        public async Task DuplicateConnectionDetectedAgainstIdleEntry()
+        {
+            // RegisterNew short-circuits on _checkedOut before scanning _idle, so the idle-scan
+            // branch is only reached when the duplicate is parked, not borrowed. Force exactly
+            // that: the 2nd CreateAsync releases the 1st connection (parking it in _idle) and then
+            // hands the pool that same object - deterministic, no timing race.
+            var shared = new object();
+            AsyncConnectionPool<object> pool = null!;
+            object first = null!;
+            var creates = 0;
+            pool = AsyncConnectionPool<object>.FromCallables(
+                async _ =>
+                {
+                    if (++creates == 2)
+                        await pool.ReleaseAsync(first).ConfigureAwait(false);
+                    return shared;
+                },
+                config: Helpers.QuietConfig() with { MaxSize = 2 });
+            first = await pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken);
+            await Assert.ThrowsAsync<ConnectionCreateError>(
+                () => pool.AcquireAsync(cancellationToken: TestContext.Current.CancellationToken));
+            await pool.CloseAsync();
+        }
+
+        [Fact]
         public async Task ValidateIdleEvictsDeadConnections()
         {
             AsyncConnectionPool<FakeConn> pool = Make(cfg: Helpers.QuietConfig() with { ValidateIdle = true, MaxSize = 2 });
