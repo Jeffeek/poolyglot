@@ -25,10 +25,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The pinned leg is an EXACT Clang major (19): llvm-cov's line mapping shifts between
-        # toolchain versions, so the strict 100% gate is only deterministic against one compiler.
-        # "latest" (the distro default clang) just builds + runs the suite to prove it still works.
-        clang: ["19", "latest"]
+        # The GATED leg is an EXACT Clang major (19): llvm-cov's line mapping — and the gate's
+        # calibrated `// coverage-ignore` discounts — shift between toolchain versions, so the
+        # strict 100% gate is only deterministic against one compiler. The other majors are
+        # BUILD-ONLY portability legs (compile + run the suite; no coverage gate), pinned (not
+        # "latest") so a green run always names its compiler. Bump the list ~every 6 months as new
+        # Clang majors ship (LLVM has no LTS — a new major every release, supported until the next).
+        clang: ["19", "21", "23"]
     steps:
       - name: Harden the runner
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
@@ -38,12 +41,13 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install Clang 19 + LLVM coverage tools
+      - name: Install Clang 19 + LLVM coverage tools (gated leg)
         if: matrix.clang == '19'
         run: |
           sudo apt-get update
-          # libclang-rt-19-dev provides libclang_rt.profile.a, which -fprofile-instr-generate
-          # links against (apt's clang-19 package doesn't pull it in; the silkeh/clang image does).
+          # Clang 19 is in Ubuntu 24.04's default repos. libclang-rt-19-dev provides
+          # libclang_rt.profile.a, which -fprofile-instr-generate links against (apt's clang-19
+          # package doesn't pull it in; the silkeh/clang image does).
           sudo apt-get install -y --no-install-recommends clang-19 llvm-19 libclang-rt-19-dev cmake ninja-build
           echo "CXX=clang++-19" >> "$GITHUB_ENV"
           # run_tests.sh / lint.sh call bare llvm-cov / llvm-profdata / clang-tidy / clang-format.
@@ -51,12 +55,16 @@ jobs:
             sudo ln -sf "/usr/bin/${t}-19" "/usr/local/bin/${t}"
           done
 
-      - name: Install default Clang
-        if: matrix.clang == 'latest'
+      - name: Install Clang ${{ matrix.clang }} (build-only leg)
+        if: matrix.clang != '19'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang cmake ninja-build
-          echo "CXX=clang++" >> "$GITHUB_ENV"
+          sudo apt-get install -y --no-install-recommends cmake ninja-build
+          # Newer majors aren't in the default repos — pull them from apt.llvm.org.
+          wget -qO llvm.sh https://apt.llvm.org/llvm.sh
+          chmod +x llvm.sh
+          sudo ./llvm.sh ${{ matrix.clang }}
+          echo "CXX=clang++-${{ matrix.clang }}" >> "$GITHUB_ENV"
 
       - name: Build (library + examples)
         run: |
@@ -67,14 +75,14 @@ jobs:
       - name: Run example
         run: ./build/connpool_demo
 
-      # The 100% line gate runs only on the pinned Clang 19 leg (see the matrix note); "latest"
-      # just runs the suite. The pinned leg owns coverage and the Codecov upload.
+      # The 100% line gate runs only on the pinned Clang 19 leg (see the matrix note); the other
+      # majors just run the suite. The gated leg owns coverage and the Codecov upload.
       - name: Tests + coverage gate (100% lines)
         if: matrix.clang == '19'
         run: bash run_tests.sh
 
-      - name: Tests (latest, no coverage gate)
-        if: matrix.clang == 'latest'
+      - name: Tests (build-only leg, no coverage gate)
+        if: matrix.clang != '19'
         run: ./build/connpool_tests
 
       - name: Upload coverage to Codecov
