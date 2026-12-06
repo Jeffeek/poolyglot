@@ -1,0 +1,95 @@
+name: swift
+
+on:
+  push:
+    branches: [main]
+    paths: ["swift/**", ".github/workflows/swift.yml"]
+  pull_request:
+    paths: ["swift/**", ".github/workflows/swift.yml"]
+
+permissions:
+  contents: read
+
+# A newer commit on the same ref cancels in-flight runs (PRs only; never cancel a main run).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    working-directory: swift
+
+jobs:
+  test:
+    # Pinned to 24.04: the Swift toolchain SwiftyLab installs is the ubuntu2404 build, which links
+    # libxml2.so.2. ubuntu-latest now resolves to 26.04, which only ships libxml2.so.16, so the
+    # toolchain (and SwiftLint) fail to load their shared libs there.
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        # The pinned leg is an EXACT patch (6.0.3): llvm-cov's line mapping shifts between toolchain
+        # versions, so the strict 100% gate is only deterministic against one compiler — pinning the
+        # patch keeps it from drifting within the 6.0 series. "latest" just builds + runs the suite.
+        swift: ["6.0.3", "latest"]
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          use-policy-store: true
+          api-key: ${{ secrets.STEP_SECURITY_API_KEY }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Swift ${{ matrix.swift }}
+        uses: SwiftyLab/setup-swift@d60245579ea3836a3f2fa65ebbe1e8891d577c76 # v1.10.0
+        with:
+          swift-version: ${{ matrix.swift }}
+      - name: Build (library)
+        run: swift build
+      - name: Build + run example
+        run: swift run ConnPoolExample
+      # The 100% line gate runs only on the pinned 6.0.3 leg (see the matrix note); "latest" just
+      # runs the suite. The pinned leg owns coverage and the Codecov upload.
+      - name: Tests + coverage gate (100% lines)
+        if: matrix.swift == '6.0.3'
+        run: bash run_tests.sh
+      - name: Tests (latest, no coverage gate)
+        if: matrix.swift == 'latest'
+        run: swift test
+
+      - name: Upload coverage to Codecov
+        if: matrix.swift == '6.0.3'
+        uses: step-security/codecov-action@367bf7e789f1b8e452a759be81c791de8d69b2f6 # v7.1.1
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: swift/lcov.info
+          flags: swift
+          name: swift
+          fail_ci_if_error: false
+
+  lint:
+    # See the test job: the ubuntu2404 Swift toolchain + SwiftLint need libxml2.so.2 (present on
+    # 24.04, not on the 26.04 that ubuntu-latest now is).
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          use-policy-store: true
+          api-key: ${{ secrets.STEP_SECURITY_API_KEY }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Swift
+        uses: SwiftyLab/setup-swift@d60245579ea3836a3f2fa65ebbe1e8891d577c76 # v1.10.0
+        with:
+          swift-version: "6.0.3"
+      - name: Install SwiftLint
+        run: |
+          curl -sfL https://github.com/realm/SwiftLint/releases/download/0.57.0/swiftlint_linux.zip -o /tmp/swiftlint.zip
+          unzip -o /tmp/swiftlint.zip -d /tmp/swiftlint
+          echo "/tmp/swiftlint" >> "$GITHUB_PATH"
+      - name: Lint gate (SwiftLint)
+        run: /tmp/swiftlint/swiftlint lint --strict
+      - name: Format check (warn-only)
+        continue-on-error: true
+        run: swift format lint -r --configuration .swift-format Sources Tests Examples

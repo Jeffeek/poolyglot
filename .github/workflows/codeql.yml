@@ -54,6 +54,7 @@ jobs:
             java-kotlin: ['java/**']
             go: ['go/**']
             rust: ['rust/**']
+            swift: ['swift/**']
             all: ['.github/workflows/codeql.yml']
 
       - name: Compute language matrix
@@ -62,7 +63,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           CHANGES: ${{ steps.filter.outputs.changes }}
         run: |
-          full='["python","javascript-typescript","csharp","java-kotlin","go","rust"]'
+          full='["python","javascript-typescript","csharp","java-kotlin","go","rust","swift"]'
           if [ "$EVENT" != "pull_request" ]; then
             echo "languages=$full" >> "$GITHUB_OUTPUT"
           elif printf '%s' "$CHANGES" | grep -q '"all"'; then
@@ -75,7 +76,8 @@ jobs:
     name: Analyze (${{ matrix.language }})
     needs: changes
     if: needs.changes.outputs.languages != '[]'
-    runs-on: ubuntu-latest
+    # Swift's CodeQL extractor only runs on macOS; everything else stays on cheap Linux runners.
+    runs-on: ${{ matrix.language == 'swift' && 'macos-14' || 'ubuntu-latest' }}
     timeout-minutes: 120
     permissions:
       contents: read
@@ -123,7 +125,7 @@ jobs:
         uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: ${{ matrix.language }}
-          build-mode: ${{ (matrix.language == 'csharp' || matrix.language == 'java-kotlin' || matrix.language == 'go') && 'manual' || 'none' }}
+          build-mode: ${{ (matrix.language == 'csharp' || matrix.language == 'java-kotlin' || matrix.language == 'go' || matrix.language == 'swift') && 'manual' || 'none' }}
           queries: security-extended
           # paths-ignore only applies to the interpreted extractors (python, javascript-typescript);
           # the compiled languages analyze whatever their build compiles.
@@ -150,6 +152,11 @@ jobs:
         if: matrix.language == 'go'
         run: go build ./...
         working-directory: go
+
+      - name: Build (swift)
+        if: matrix.language == 'swift'
+        run: swift build
+        working-directory: swift
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5

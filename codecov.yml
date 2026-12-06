@@ -37,6 +37,10 @@ flags:
     paths:
       - rust/
     carryforward: true
+  swift:
+    paths:
+      - swift/
+    carryforward: true
 
 comment:
   layout: "condensed_header, flags, files"

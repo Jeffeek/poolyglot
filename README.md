@@ -12,6 +12,7 @@ API-parallel, so switching stacks is a syntax change, not a rewrite.
 [![Go CI](https://github.com/Jeffeek/poolyglot/actions/workflows/go.yml/badge.svg)](https://github.com/Jeffeek/poolyglot/actions/workflows/go.yml)
 [![TypeScript CI](https://github.com/Jeffeek/poolyglot/actions/workflows/typescript.yml/badge.svg)](https://github.com/Jeffeek/poolyglot/actions/workflows/typescript.yml)
 [![Rust CI](https://github.com/Jeffeek/poolyglot/actions/workflows/rust.yml/badge.svg)](https://github.com/Jeffeek/poolyglot/actions/workflows/rust.yml)
+[![Swift CI](https://github.com/Jeffeek/poolyglot/actions/workflows/swift.yml/badge.svg)](https://github.com/Jeffeek/poolyglot/actions/workflows/swift.yml)
 [![codecov](https://img.shields.io/codecov/c/github/Jeffeek/poolyglot?logo=codecov&label=coverage)](https://app.codecov.io/gh/Jeffeek/poolyglot)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Jeffeek/poolyglot/badge)](https://scorecard.dev/viewer/?uri=github.com/Jeffeek/poolyglot)
 [![Codacy Badge](https://app.codacy.com/project/badge/Grade/5cd3f7932d1149cf93182ecdc1bd790f)](https://app.codacy.com/gh/Jeffeek/poolyglot/dashboard?utm_source=gh&utm_medium=referral&utm_content=&utm_campaign=Badge_grade)
@@ -43,6 +44,7 @@ except what the factory tells it.
 | **Go** | blocking + `context` | ✅ stable | [![Go Reference](https://pkg.go.dev/badge/github.com/Jeffeek/poolyglot/go.svg)](https://pkg.go.dev/github.com/Jeffeek/poolyglot/go) | [![go coverage](https://img.shields.io/codecov/c/github/Jeffeek/poolyglot?flag=go&logo=codecov&label=)](https://app.codecov.io/gh/Jeffeek/poolyglot?flags%5B0%5D=go) | [`go/`](https://github.com/Jeffeek/poolyglot/tree/main/go) |
 | **TypeScript** | `async` / Promises | ✅ stable | [![npm](https://img.shields.io/npm/v/%40jeffeek%2Fconnpool?logo=npm&logoColor=white&label=%40jeffeek%2Fconnpool)](https://www.npmjs.com/package/@jeffeek/connpool) | [![typescript coverage](https://img.shields.io/codecov/c/github/Jeffeek/poolyglot?flag=typescript&logo=codecov&label=)](https://app.codecov.io/gh/Jeffeek/poolyglot?flags%5B0%5D=typescript) | [`typescript/`](https://github.com/Jeffeek/poolyglot/tree/main/typescript) |
 | **Rust** | blocking + `tokio` | ✅ stable | [![crates.io](https://img.shields.io/crates/v/connpool-rs?logo=rust&logoColor=white&label=connpool-rs)](https://crates.io/crates/connpool-rs) | [![rust coverage](https://img.shields.io/codecov/c/github/Jeffeek/poolyglot?flag=rust&logo=codecov&label=)](https://app.codecov.io/gh/Jeffeek/poolyglot?flags%5B0%5D=rust) | [`rust/`](https://github.com/Jeffeek/poolyglot/tree/main/rust) |
+| **Swift** | blocking + `async`/`await` | ✅ stable | [SwiftPM (git tag)](https://github.com/Jeffeek/poolyglot/tree/main/swift) | [![swift coverage](https://img.shields.io/codecov/c/github/Jeffeek/poolyglot?flag=swift&logo=codecov&label=)](https://app.codecov.io/gh/Jeffeek/poolyglot?flags%5B0%5D=swift) | [`swift/`](https://github.com/Jeffeek/poolyglot/tree/main/swift) |
 
 Each language lives in its own top-level directory with its own build and tests, but shares one
 `VERSION`, one CHANGELOG per language, and the common behavior spec. CI runs a per-language workflow
@@ -55,6 +57,7 @@ Full per-language docs:
 - **[Go →](https://github.com/Jeffeek/poolyglot/blob/main/go/README.md)**
 - **[TypeScript →](https://github.com/Jeffeek/poolyglot/blob/main/typescript/README.md)**
 - **[Rust →](https://github.com/Jeffeek/poolyglot/blob/main/rust/README.md)**
+- **[Swift →](https://github.com/Jeffeek/poolyglot/blob/main/swift/README.md)**
 
 ## Shared model
 
