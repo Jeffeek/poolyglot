@@ -77,10 +77,11 @@ jobs:
     name: Analyze (${{ matrix.language }})
     needs: changes
     if: needs.changes.outputs.languages != '[]'
-    # Swift's CodeQL extractor only runs on macOS, and needs an x86_64 runner — the macos-14
-    # label migrated to arm64, which the extractor rejects ("macos-14-arm64... not supported").
-    # macos-13 is the last Intel default runner. Everything else stays on cheap Linux runners.
-    runs-on: ${{ matrix.language == 'swift' && 'macos-13' || 'ubuntu-26.04' }}
+    # Swift's CodeQL extractor only runs on macOS, and needs an x86_64 runner — the macos-14+
+    # default labels migrated to arm64, which the extractor rejects ("macos-...-arm64 not
+    # supported"). macos-15-intel is the current Intel runner (macos-13 was retired).
+    # Everything else stays on cheap Linux runners.
+    runs-on: ${{ matrix.language == 'swift' && 'macos-15-intel' || 'ubuntu-26.04' }}
     timeout-minutes: 120
     permissions:
       contents: read
@@ -148,7 +149,14 @@ jobs:
 
       - name: Build (java)
         if: matrix.language == 'java-kotlin'
-        run: mvn -q -B -DskipTests package
+        # Maven Central intermittently 429s plugin downloads; retry with backoff.
+        run: |
+          for attempt in 1 2 3; do
+            mvn -q -B -DskipTests package && exit 0
+            echo "mvn attempt $attempt failed; retrying in $((attempt * 15))s"
+            sleep $((attempt * 15))
+          done
+          mvn -q -B -DskipTests package
         working-directory: java
 
       - name: Build (go)
