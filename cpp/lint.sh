@@ -10,7 +10,7 @@
 # Needs clang-tidy + clang-format. No local toolchain? Run inside the pinned container:
 #   docker run --rm -v "$PWD":/pkg -w /pkg connpool-cpp bash lint.sh
 set -uo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")" || exit 1
 
 fix=false
 [[ "${1:-}" == "-f" ]] && fix=true

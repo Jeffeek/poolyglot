@@ -10,7 +10,7 @@
 #   docker run --rm -v "$PWD":/pkg -w /pkg connpool-cpp bash run_tests.sh      # (MSYS_NO_PATHCONV=1 on Git Bash)
 #   docker run --rm -v "$PWD":/pkg -w /pkg connpool-cpp bash run_tests.sh -m
 set -uo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")" || exit 1
 
 show_missing=false
 [[ "${1:-}" == "-m" ]] && show_missing=true

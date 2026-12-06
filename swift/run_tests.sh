@@ -11,7 +11,7 @@
 # Region/branch coverage is not gated (async state-machine codegen leaves artifacts that aren't
 # real untested paths), matching the Rust/C# calibration.
 set -uo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")" || exit 1
 
 show_missing=false
 [[ "${1:-}" == "-m" ]] && show_missing=true
@@ -28,7 +28,6 @@ find_tool() {
   echo ""
 }
 LLVM_COV="$(find_tool llvm-cov)"
-LLVM_PROFDATA="$(find_tool llvm-profdata)"
 
 # 1. run the tests with instrumentation.
 if ! swift test --enable-code-coverage; then

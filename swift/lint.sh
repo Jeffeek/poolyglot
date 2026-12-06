@@ -9,7 +9,7 @@
 # cross-language design passes. Needs `swiftlint` on PATH; `swift-format` ships with the toolchain
 # (Swift 6) or installs via `brew install swift-format`.
 set -uo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")" || exit 1
 
 have() { command -v "$1" >/dev/null 2>&1; }
 

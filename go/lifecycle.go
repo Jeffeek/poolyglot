@@ -1,6 +1,6 @@
 package connpool
 
-import "math/rand"
+import "math/rand" // #nosec G404 -- jitter PRNG, not security; seeded for deterministic tests + cross-language parity
 
 // The pure "functional core": every rule about *when a connection must go away*.
 //

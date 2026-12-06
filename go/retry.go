@@ -1,7 +1,7 @@
 package connpool
 
 import "math"
-import "math/rand"
+import "math/rand" // #nosec G404 -- jitter PRNG, not security; seeded for deterministic tests + cross-language parity
 
 // RetryPolicy defines how to retry factory.Create(): exponential backoff with jitter.
 //
