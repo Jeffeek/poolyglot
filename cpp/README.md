@@ -94,6 +94,30 @@ docker run --rm -v "$PWD":/pkg -w /pkg connpool-cpp bash run_tests.sh
 
 On Git Bash / MSYS prefix with `MSYS_NO_PATHCONV=1` so the `-v`/`-w` paths are not rewritten.
 
+### Build + test natively on Windows (no Docker)
+
+Build and run the full test suite without a container using **scoop LLVM** + **Visual Studio's**
+MSVC runtime. Scoop's `clang++` uses the MSVC ABI, so it links against the VS CRT (`msvcrtd.lib`
+…) — those libs are on the linker path only after `vcvars64.bat` runs. The simplest way to get
+that environment is to open **"x64 Native Tools Command Prompt for VS"** from the Start menu (it
+calls `vcvars64.bat` for you), then:
+
+```bat
+set PATH=%USERPROFILE%\scoop\apps\llvm\current\bin;%PATH%
+cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCONNPOOL_BUILD_TESTS=ON
+cmake --build build -j
+build\connpool_tests.exe
+```
+
+Prereqs: `scoop install llvm cmake ninja` and any VS 2022/18 edition (for the MSVC CRT + Windows
+SDK). `clang-tidy`/`clang-format` (via `lint.sh`) also work from that shell.
+
+**The 100% coverage gate (`run_tests.sh`) still wants Docker/CI** — it needs the bash
+`llvm-profdata`/`llvm-cov` pipeline *and* **Clang 19** specifically (llvm-cov's line mapping, and
+the gate's calibrated `// coverage-ignore` discounts, shift across Clang versions; a newer local
+Clang may report phantom uncovered lines). Iterate natively; let the pinned container or CI own
+the gate.
+
 ## Project layout
 
 ```text
