@@ -295,13 +295,30 @@ import Testing
     }
 
     @Test func backgroundMaintenanceTaskRunsAndStops() async throws {
-        let h = AsyncHarness.withSystemClock()
+        // The maintenance *interval* is real time (by design), but the lifecycle rules use the
+        // injected clock. So rather than race a fixed sleep (flaky on a loaded runner — the
+        // background sweep might not run before close()), make one idle connection logically stale
+        // and poll until the background task evicts it. That deterministically proves the task
+        // body ran, with a generous ceiling.
+        let h = AsyncHarness()  // ManualClock
         var cfg = PoolConfig()
-        cfg.maintenanceInterval = 0.01
+        cfg.maintenanceInterval = 0.01  // real 10ms
+        cfg.maxIdleTime = 50.0
+        cfg.maxLifetime = nil
+        cfg.validateAfterIdle = nil
         cfg.breaker = nil
         let p = h.pool(cfg)
         try await p.open()
-        try await Task.sleep(nanoseconds: 40_000_000)
+        let a = try await p.acquire()
+        try await p.release(a)  // one idle connection
+        #expect(p.stats().idle == 1)
+        h.clock.advance(100.0)  // now logically past maxIdleTime
+        var swept = false
+        for _ in 0..<500 {  // up to ~5s
+            if p.stats().closed >= 1 { swept = true; break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        #expect(swept)  // the background maintenance task ran and evicted the stale connection
         await p.close()
         #expect(p.isClosed)
     }

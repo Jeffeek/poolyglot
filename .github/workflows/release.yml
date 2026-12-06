@@ -548,7 +548,9 @@ jobs:
       - name: Set up Swift
         uses: SwiftyLab/setup-swift@d60245579ea3836a3f2fa65ebbe1e8891d577c76 # v1.10.0
         with:
-          swift-version: "6.0"
+          # Exact patch: the 100% coverage gate (run_tests.sh) is only deterministic against one
+          # llvm-cov line mapping, matching the swift.yml gate leg.
+          swift-version: "6.0.3"
 
       # The tag is the source of truth; it must agree with the committed VERSION.
       - name: Check tag matches VERSION

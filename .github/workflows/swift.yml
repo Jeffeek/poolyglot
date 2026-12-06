@@ -28,9 +28,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # A pinned Swift 6 (deterministic coverage line mapping; owns the gate + Codecov upload)
-        # plus the latest, which just builds + runs the suite.
-        swift: ["6.0", "latest"]
+        # The pinned leg is an EXACT patch (6.0.3): llvm-cov's line mapping shifts between toolchain
+        # versions, so the strict 100% gate is only deterministic against one compiler — pinning the
+        # patch keeps it from drifting within the 6.0 series. "latest" just builds + runs the suite.
+        swift: ["6.0.3", "latest"]
     steps:
       - name: Harden the runner
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
@@ -47,19 +48,17 @@ jobs:
         run: swift build
       - name: Build + run example
         run: swift run ConnPoolExample
-      # The 100% line gate runs only on the pinned Swift 6: llvm-cov's line mapping shifts with the
-      # toolchain version (async state-machine codegen leaves a few line artifacts that read as
-      # "uncovered" though exercised), so a strict 100% gate is only deterministic against one
-      # compiler. The pinned leg owns coverage (and the Codecov upload); latest just runs the suite.
+      # The 100% line gate runs only on the pinned 6.0.3 leg (see the matrix note); "latest" just
+      # runs the suite. The pinned leg owns coverage and the Codecov upload.
       - name: Tests + coverage gate (100% lines)
-        if: matrix.swift == '6.0'
+        if: matrix.swift == '6.0.3'
         run: bash run_tests.sh
       - name: Tests (latest, no coverage gate)
         if: matrix.swift == 'latest'
         run: swift test
 
       - name: Upload coverage to Codecov
-        if: matrix.swift == '6.0'
+        if: matrix.swift == '6.0.3'
         uses: step-security/codecov-action@367bf7e789f1b8e452a759be81c791de8d69b2f6 # v7.1.1
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -83,7 +82,7 @@ jobs:
       - name: Set up Swift
         uses: SwiftyLab/setup-swift@d60245579ea3836a3f2fa65ebbe1e8891d577c76 # v1.10.0
         with:
-          swift-version: "6.0"
+          swift-version: "6.0.3"
       - name: Install SwiftLint
         run: |
           curl -sfL https://github.com/realm/SwiftLint/releases/download/0.57.0/swiftlint_linux.zip -o /tmp/swiftlint.zip

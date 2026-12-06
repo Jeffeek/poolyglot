@@ -364,14 +364,30 @@ import Testing
     }
 
     @Test func backgroundMaintenanceThreadRunsAndStops() throws {
+        // Poll for an observable sweep effect instead of racing a fixed sleep (flaky on a loaded
+        // runner — the background thread might not run before close()). The interval is real time;
+        // the lifecycle rules use the injected clock, so advancing it makes an idle connection
+        // stale and the next sweep must evict it.
         let h = Harness()
         var cfg = PoolConfig()
         cfg.minSize = 0
-        cfg.maintenanceInterval = 0.01
+        cfg.maintenanceInterval = 0.01  // real 10ms
+        cfg.maxIdleTime = 50.0
+        cfg.maxLifetime = nil
+        cfg.validateAfterIdle = nil
         cfg.breaker = nil
         let pool = h.pool(cfg)
         try pool.open()
-        Thread.sleep(forTimeInterval: 0.04)
+        let a = try pool.acquire()
+        try pool.release(a)  // one idle connection
+        #expect(pool.stats().idle == 1)
+        h.clock.advance(100.0)  // now logically past maxIdleTime
+        var swept = false
+        for _ in 0..<500 {  // up to ~5s
+            if pool.stats().closed >= 1 { swept = true; break }
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        #expect(swept)  // the background maintenance thread ran and evicted the stale connection
         pool.close()
         #expect(pool.isClosed)
     }
