@@ -1,22 +1,27 @@
 # connpool (Swift)
 
-The Swift member of [poolyglot](https://github.com/Jeffeek/poolyglot): one connection-pool model
-implemented per language, kept API-parallel. Field names, event names, defaults, and
-`CloseReason`/`BreakerState`/`IdleStrategy` wire values are identical to the Python, C#, Java, Go,
-TypeScript and Rust implementations — switching languages is a syntax change, not a model change.
+The Swift member of [poolyglot](https://github.com/Jeffeek/poolyglot): one
+connection-pool model implemented per language, kept API-parallel. Field names,
+event names, defaults, and `CloseReason`/`BreakerState`/`IdleStrategy` wire
+values are identical to the Python, C#, Java, Go, TypeScript and Rust
+implementations — switching languages is a syntax change, not a model change.
 
-It pools *anything* a small user-supplied `ConnectionFactory` can `create`, `validate`, `reset` and
-`close` — DB drivers, HTTP clients, SSH sessions, raw sockets. The pool knows nothing about your
-connection except what the factory tells it.
+It pools _anything_ a small user-supplied `ConnectionFactory` can `create`,
+`validate`, `reset` and `close` — DB drivers, HTTP clients, SSH sessions, raw
+sockets. The pool knows nothing about your connection except what the factory
+tells it.
 
-- **Dependency-free** — standard library + `Foundation` only (no SwiftPM dependencies).
-- `ConnectionPool<T>` (blocking, `NSCondition`) and `AsyncConnectionPool<F>` (async/await,
-  cooperative cancellation) are **parallel implementations** of the same model.
+- **Dependency-free** — standard library + `Foundation` only (no SwiftPM
+  dependencies).
+- `ConnectionPool<T>` (blocking, `NSCondition`) and `AsyncConnectionPool<F>`
+  (async/await, cooperative cancellation) are **parallel implementations** of
+  the same model.
 - Swift 6, SwiftPM. Targets macOS 13+/iOS 16+/tvOS 16+/watchOS 9+ and Linux.
 
 ## Install
 
-Add the package to your `Package.swift` (SwiftPM resolves it from the git tag `v<version>`):
+Add the package to your `Package.swift` (SwiftPM resolves it from the git tag
+`v<version>`):
 
 ```swift
 .package(url: "https://github.com/Jeffeek/poolyglot", from: "1.0.17"),
@@ -41,23 +46,24 @@ Sources/ConnPool/
   Rng.swift      a tiny SplitMix64 jitter source (no dependency)
 ```
 
-The module `ConnPool` is itself the public-API facade — every public type lives in it. Layers
-depend only downward: `Core → Resilience → Policy → Factories/Observability → Pools`.
+The module `ConnPool` is itself the public-API facade — every public type lives
+in it. Layers depend only downward:
+`Core → Resilience → Policy → Factories/Observability → Pools`.
 
 ## What you get
 
-| Concern | Knob |
-|---|---|
-| Sizing | `minSize`, `maxSize` (hard cap via slot reservation) |
-| Timeouts | `acquireTimeout`, `createTimeout` (async), per-call `Timeout` |
-| Rotation | `maxLifetime` (+ `lifetimeJitter`), `maxUses`, `maxIdleTime`, `idleStrategy` (LIFO/FIFO) |
-| Health | validate-on-checkout (`validateAfterIdle`), background `validateIdle` |
-| Resilience | `RetryPolicy` (backoff + jitter), `CircuitBreaker` (one failure per logical creation) |
-| Backpressure | `maxWaiters` |
-| Observability | `PoolListener` hooks + `PoolStats` (avg/p50/p95/p99 acquire-wait & create-latency) |
-| Shutdown | graceful `close(timeout)` |
-| Leak detection | `leakDetectionTimeout` (warn-only) |
-| Pool-per-key | `PoolRegistry` / `AsyncPoolRegistry` |
+| Concern        | Knob                                                                                     |
+| -------------- | ---------------------------------------------------------------------------------------- |
+| Sizing         | `minSize`, `maxSize` (hard cap via slot reservation)                                     |
+| Timeouts       | `acquireTimeout`, `createTimeout` (async), per-call `Timeout`                            |
+| Rotation       | `maxLifetime` (+ `lifetimeJitter`), `maxUses`, `maxIdleTime`, `idleStrategy` (LIFO/FIFO) |
+| Health         | validate-on-checkout (`validateAfterIdle`), background `validateIdle`                    |
+| Resilience     | `RetryPolicy` (backoff + jitter), `CircuitBreaker` (one failure per logical creation)    |
+| Backpressure   | `maxWaiters`                                                                             |
+| Observability  | `PoolListener` hooks + `PoolStats` (avg/p50/p95/p99 acquire-wait & create-latency)       |
+| Shutdown       | graceful `close(timeout)`                                                                |
+| Leak detection | `leakDetectionTimeout` (warn-only)                                                       |
+| Pool-per-key   | `PoolRegistry` / `AsyncPoolRegistry`                                                     |
 
 ## Writing a factory
 
@@ -99,24 +105,24 @@ Or build one from closures with `FnFactory` / `AsyncFnFactory`.
 
 Defaults are identical across every poolyglot language:
 
-| Field | Default | Meaning |
-|---|---|---|
-| `minSize` | `0` | Warm connections kept by `open()` |
-| `maxSize` | `10` | Hard cap (must be ≥ 1) |
-| `acquireTimeout` | `30` | Default wait in `acquire()` (`nil` = forever) |
-| `createTimeout` | `10` | Async only; enforced by racing a timer |
-| `maxWaiters` | `nil` | Backpressure cap (`nil` = unlimited, `0` = never wait when full) |
-| `maxLifetime` | `1800` | Retire after age (seconds) |
-| `lifetimeJitter` | `0.1` | Fraction shaved off each lifetime |
-| `maxIdleTime` | `600` | Evict idle beyond this (down to `minSize`) |
-| `maxUses` | `nil` | Retire after N checkouts |
-| `idleStrategy` | `.lifo` | LIFO (hot) or FIFO (rotate) |
-| `validateAfterIdle` | `30` | Validate on checkout if idle ≥ this (`0` = always, `nil` = never) |
-| `maintenanceInterval` | `30` | Background sweep period (`nil` = off) |
-| `leakDetectionTimeout` | `nil` | Warn when held longer than this (needs `open()`) |
-| `validateIdle` | `false` | Validate idle connections during the sweep |
-| `retry` | 3 / 0.1 / 5 / 2 / 0.5 | `RetryPolicy` (attempts / base / max / multiplier / jitter) |
-| `breaker` | on (5 / 30 / 1 / 1) | `BreakerConfig`, or `nil` to disable |
+| Field                  | Default               | Meaning                                                           |
+| ---------------------- | --------------------- | ----------------------------------------------------------------- |
+| `minSize`              | `0`                   | Warm connections kept by `open()`                                 |
+| `maxSize`              | `10`                  | Hard cap (must be ≥ 1)                                            |
+| `acquireTimeout`       | `30`                  | Default wait in `acquire()` (`nil` = forever)                     |
+| `createTimeout`        | `10`                  | Async only; enforced by racing a timer                            |
+| `maxWaiters`           | `nil`                 | Backpressure cap (`nil` = unlimited, `0` = never wait when full)  |
+| `maxLifetime`          | `1800`                | Retire after age (seconds)                                        |
+| `lifetimeJitter`       | `0.1`                 | Fraction shaved off each lifetime                                 |
+| `maxIdleTime`          | `600`                 | Evict idle beyond this (down to `minSize`)                        |
+| `maxUses`              | `nil`                 | Retire after N checkouts                                          |
+| `idleStrategy`         | `.lifo`               | LIFO (hot) or FIFO (rotate)                                       |
+| `validateAfterIdle`    | `30`                  | Validate on checkout if idle ≥ this (`0` = always, `nil` = never) |
+| `maintenanceInterval`  | `30`                  | Background sweep period (`nil` = off)                             |
+| `leakDetectionTimeout` | `nil`                 | Warn when held longer than this (needs `open()`)                  |
+| `validateIdle`         | `false`               | Validate idle connections during the sweep                        |
+| `retry`                | 3 / 0.1 / 5 / 2 / 0.5 | `RetryPolicy` (attempts / base / max / multiplier / jitter)       |
+| `breaker`              | on (5 / 30 / 1 / 1)   | `BreakerConfig`, or `nil` to disable                              |
 
 ## Build, test, run the example
 
@@ -132,11 +138,13 @@ swift run ConnPoolExample         # runnable blocking + async demo
 
 ### No local Swift toolchain? Use Docker
 
-CI runs on the Linux Swift toolchain, and so does the `swift:latest` image. If you cannot build
-locally (e.g. the Windows Swift 6.x toolchain crashes `swift build` with a VCTools layout
-assertion), a `Dockerfile` here gives you the exact toolchain CI uses — so `swift build` /
-`swift test` / `./run_tests.sh` and the 100% coverage gate are reproducible off-CI. It is a dev/CI
-convenience only; the library has zero runtime dependencies and is not shipped as a container.
+CI runs on the Linux Swift toolchain, and so does the `swift:latest` image. If
+you cannot build locally (e.g. the Windows Swift 6.x toolchain crashes
+`swift build` with a VCTools layout assertion), a `Dockerfile` here gives you
+the exact toolchain CI uses — so `swift build` / `swift test` / `./run_tests.sh`
+and the 100% coverage gate are reproducible off-CI. It is a dev/CI convenience
+only; the library has zero runtime dependencies and is not shipped as a
+container.
 
 ```bash
 docker build -t connpool-swift .
@@ -145,7 +153,9 @@ docker run --rm -v "$PWD":/pkg -w /pkg connpool-swift bash run_tests.sh -m   # c
 docker run --rm -v "$PWD":/pkg -w /pkg connpool-swift swift run ConnPoolExample
 ```
 
-On Git Bash / MSYS prefix with `MSYS_NO_PATHCONV=1` so the `-v`/`-w` paths are not rewritten.
+On Git Bash / MSYS prefix with `MSYS_NO_PATHCONV=1` so the `-v`/`-w` paths are
+not rewritten.
+
 ```
 
 ## Fuzzing
@@ -185,3 +195,4 @@ target excluded from `swift test` and the coverage gate, and runs weekly in CI
 ## License
 
 MIT (see the repository root).
+```
