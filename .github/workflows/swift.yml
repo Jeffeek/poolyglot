@@ -37,7 +37,7 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Swift ${{ matrix.swift }}
-        uses: swift-actions/setup-swift@682ff5c10b98c7c3b4ba549bd85dc8fde5450ec1 # v2.3.0
+        uses: swift-actions/setup-swift@7ca6abe6b3b0e8b5421b88be48feee39cbf52c6a # v2.4.0
         with:
           swift-version: ${{ matrix.swift }}
       - name: Build (library)
@@ -76,7 +76,7 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Swift
-        uses: swift-actions/setup-swift@682ff5c10b98c7c3b4ba549bd85dc8fde5450ec1 # v2.3.0
+        uses: swift-actions/setup-swift@7ca6abe6b3b0e8b5421b88be48feee39cbf52c6a # v2.4.0
         with:
           swift-version: "6.0"
       - name: Install SwiftLint
