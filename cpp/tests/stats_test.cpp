@@ -92,3 +92,9 @@ TEST(StatsTest, WindowIsBounded) {
     // oldest 50 dropped -> first sample is 50.0
     EXPECT_DOUBLE_EQ(c.waits_window_front(), 50.0);
 }
+
+TEST(StatsTest, StatNullEquality) {
+    StatNull a;
+    StatNull b;
+    EXPECT_TRUE(a == b);
+}

@@ -482,6 +482,33 @@ import Testing
         #expect(isClosed(err))
         try pool.release(a)
     }
+
+    // MARK: - sync withConnection throwing body
+
+    @Test func syncWithConnectionReleasesWhenBodyThrows() throws {
+        let h = Harness()
+        let pool = h.pool(plain(2))
+        let err = captureError {
+            try pool.withConnection { _ -> Int in throw SampleError(message: "boom") }
+        }
+        #expect(err is SampleError)
+        #expect(pool.stats().released == 1)
+    }
+
+    // MARK: - sync close drain actually waits for a checked-out connection
+
+    @Test func syncCloseDrainWaitsForReturn() throws {
+        let h = Harness(systemClock: true)
+        let pool = h.pool(plain(2))
+        let a = try pool.acquire()
+        let t = Thread {
+            Thread.sleep(forTimeInterval: 0.03)
+            try? pool.release(a)
+        }
+        t.start()
+        pool.close(5.0)  // blocks in cond.wait until the release above
+        #expect(pool.isClosed)
+    }
 }
 
 /// A small thread-safe box for shuttling an acquire result out of a worker thread.

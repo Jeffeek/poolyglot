@@ -148,6 +148,13 @@ docker run --rm -v "$PWD":/pkg -w /pkg connpool-swift swift run ConnPoolExample
 On Git Bash / MSYS prefix with `MSYS_NO_PATHCONV=1` so the `-v`/`-w` paths are not rewritten.
 ```
 
+## Fuzzing
+
+`fuzz/` is a seeded-PRNG op-sequence fuzzer for `AsyncConnectionPool` (`swift run ConnPoolFuzz`),
+the Swift analog of the Go/Rust fuzz targets — see `fuzz/README.md`. It's a separate executable
+target excluded from `swift test` and the coverage gate, and runs weekly in CI
+(`.github/workflows/fuzz-swift.yml`).
+
 ## Idiom mapping from Python / Rust
 
 - `camelCase` members, `PascalCase` types.

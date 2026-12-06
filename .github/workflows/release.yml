@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   python:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     environment:
       name: pypi
       url: https://pypi.org/p/connpool
@@ -102,7 +102,7 @@ jobs:
   # C# / .NET: build -> test -> pack -> verify -> publish to NuGet (with a GitHub Packages dry run).
   # This is the template for any other language: swap working-directory and the toolchain steps.
   dotnet:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     environment:
       name: nuget
       url: https://www.nuget.org/packages/ConnPool
@@ -197,7 +197,7 @@ jobs:
   # to Maven Central via the Central Portal (with a GitHub Packages dry run). Cloned from the dotnet
   # job. Maven Central has no OIDC/trusted-publishing yet, so this uses a Portal user token.
   java:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     environment:
       name: maven
       url: https://central.sonatype.com/artifact/io.github.jeffeek/connpool
@@ -302,7 +302,7 @@ jobs:
   # tag the module proxy resolves for github.com/Jeffeek/poolyglot/go). This job verifies the tag
   # matches the committed version, builds, tests, and archives the module source for the Release.
   go:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     environment:
       name: go
       url: https://pkg.go.dev/github.com/Jeffeek/poolyglot/go
@@ -361,7 +361,7 @@ jobs:
   # with a `npm publish --dry-run` pre-flight. Cloned from the dotnet job. npm trusted publishing needs
   # npm >= 11.5.1 and `id-token: write`; no stored npm token.
   typescript:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     environment:
       name: npm
       url: https://www.npmjs.com/package/@jeffeek/connpool
@@ -442,7 +442,7 @@ jobs:
   # crates.io trusted publishing needs `id-token: write` and a trusted-publisher policy on
   # crates.io; no stored CARGO_REGISTRY_TOKEN.
   rust:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     environment:
       name: crates
       url: https://crates.io/crates/connpool-rs
@@ -656,7 +656,7 @@ jobs:
   # Runs only after all publishes succeed; creates the release if it does not exist yet.
   github-release:
     needs: [python, dotnet, java, go, typescript, rust, swift, cpp]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     permissions:
       contents: write
     steps:

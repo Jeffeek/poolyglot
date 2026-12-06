@@ -1,0 +1,39 @@
+name: fuzz (swift)
+
+on:
+  schedule:
+    - cron: "30 7 * * 1"
+  workflow_dispatch:
+    inputs:
+      fuzz-seconds:
+        description: "Seconds to run the fuzz target"
+        default: "120"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  swift:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          use-policy-store: true
+          api-key: ${{ secrets.STEP_SECURITY_API_KEY }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: SwiftyLab/setup-swift@d60245579ea3836a3f2fa65ebbe1e8891d577c76 # v1.10.0
+        with:
+          swift-version: "6.0.3"
+
+      - name: Fuzz
+        working-directory: swift
+        env:
+          FUZZ_SECONDS: ${{ github.event.inputs.fuzz-seconds || '120' }}
+        run: swift run -c release ConnPoolFuzz

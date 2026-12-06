@@ -166,6 +166,16 @@ import Testing
         #expect(d.isFinite)
         #expect(d == 0.0)
     }
+
+    // MARK: - AsyncCondition: wake before the continuation is attached
+
+    @Test func asyncConditionWakeBeforeAttachResumesImmediately() async {
+        let cond = AsyncCondition()
+        let w = cond.prepareWait()
+        cond.notifyAll()  // wakes the waiter before anyone awaits it
+        // attach() now sees `done == true` and resumes the continuation at once (no hang).
+        await cond.wait(w, timeoutSeconds: nil)
+    }
 }
 
 /// A tiny thread-safe counter for the breaker callback.

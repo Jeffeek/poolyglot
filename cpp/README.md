@@ -442,6 +442,13 @@ primary region's breaker opens.
 * A bundled async runtime / background executor thread for `AsyncConnectionPool` — see "Limits /
   extension points" above; this is the deliberate zero-dependency tradeoff.
 
+## Fuzzing
+
+A Clang libFuzzer harness lives in [`fuzz/`](fuzz/), exercising the async pool's cancellation
+path (destroying an in-flight `Task` mid-suspend) with adversarial byte-driven op sequences. It
+is a standalone project, excluded from the main build/coverage gate; see `fuzz/README.md` for
+local run instructions. CI runs it weekly via `.github/workflows/fuzz-cpp.yml`.
+
 ## License
 
 MIT — see [LICENSE](https://github.com/Jeffeek/poolyglot/blob/main/LICENSE).
