@@ -1,0 +1,36 @@
+# Lint gate for the C++ port: high-signal bug / dead-code checks only, consistent with the
+# repo-wide calibration (gate on bugs, keep style warn-only). `lint.sh` runs clang-tidy with
+# these checks as the gate and clang-format warn-only.
+#
+# Enabled families: bugprone-*, clang-analyzer-* (the static analyzer), performance-*, and the
+# misc dead-code checks. We exclude style/readability families (they fight the deliberate 1:1
+# cross-language port design: naming, member ordering, trailing return types, etc.) — the same
+# rationale the C# .editorconfig and Swift .swiftlint.yml record for their ports.
+Checks: >
+  -*,
+  bugprone-*,
+  clang-analyzer-*,
+  performance-*,
+  misc-definitions-in-headers,
+  misc-redundant-expression,
+  misc-unused-using-decls,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-exception-escape,
+  -bugprone-empty-catch,
+  -performance-enum-size,
+  -clang-analyzer-optin.cplusplus.VirtualCall
+
+# Rationale for the two silenced bug-family checks (the analog of the C# .editorconfig /
+# Swift .swiftlint.yml suppressions that preserve the deliberate cross-language design):
+#   - bugprone-empty-catch: the listener dispatcher (observability/events.hpp Listeners::safe)
+#     INTENTIONALLY swallows a throwing listener — that isolation is the feature (the C++ analog
+#     of Rust's catch_unwind), not an oversight. Likewise the is_healthy/reset_conn catch-alls
+#     deliberately convert a throwing factory into a boolean, matching every sibling port.
+#   - performance-enum-size: the enums are deliberate plain `enum class` whose values are the
+#     cross-language wire contract; shrinking the base type to uint8_t is micro-churn with no
+#     measurable benefit for a pool and would diverge cosmetically from the sibling ports.
+
+WarningsAsErrors: '*'
+
+# Header-only template library: analyze our own headers, skip the fetched GoogleTest tree.
+HeaderFilterRegex: 'connpool/.*\.hpp$'

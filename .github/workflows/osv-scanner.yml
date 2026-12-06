@@ -1,19 +1,12 @@
 name: OSV-Scanner
 
 on:
+  # No paths filter here: scan-pr is a REQUIRED status check, so it must report on
+  # EVERY PR. A paths filter would skip the workflow on PRs that touch no dependency
+  # manifest (docs-only, cpp/, swift/ ...), and branch protection would then wait
+  # forever for a status that never arrives ("Expected — waiting to be reported").
   pull_request:
     branches: [ "main" ]
-    paths:
-      - "**/package.json"
-      - "**/pom.xml"
-      - "**/Cargo.toml"
-      - "**/Cargo.lock"
-      - "**/go.mod"
-      - "**/go.sum"
-      - "**/*.csproj"
-      - "**/pyproject.toml"
-      - "**/requirements*.txt"
-      - ".github/workflows/osv-scanner.yml"
   merge_group:
     branches: [ "main" ]
   schedule:

@@ -1,0 +1,110 @@
+name: cpp
+
+on:
+  push:
+    branches: [main]
+    paths: ["cpp/**", ".github/workflows/cpp.yml"]
+  pull_request:
+    paths: ["cpp/**", ".github/workflows/cpp.yml"]
+
+permissions:
+  contents: read
+
+# A newer commit on the same ref cancels in-flight runs (PRs only; never cancel a main run).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    working-directory: cpp
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        # The pinned leg is an EXACT Clang major (19): llvm-cov's line mapping shifts between
+        # toolchain versions, so the strict 100% gate is only deterministic against one compiler.
+        # "latest" (the distro default clang) just builds + runs the suite to prove it still works.
+        clang: ["19", "latest"]
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          use-policy-store: true
+          api-key: ${{ secrets.STEP_SECURITY_API_KEY }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Clang 19 + LLVM coverage tools
+        if: matrix.clang == '19'
+        run: |
+          sudo apt-get update
+          # libclang-rt-19-dev provides libclang_rt.profile.a, which -fprofile-instr-generate
+          # links against (apt's clang-19 package doesn't pull it in; the silkeh/clang image does).
+          sudo apt-get install -y --no-install-recommends clang-19 llvm-19 libclang-rt-19-dev cmake ninja-build
+          echo "CXX=clang++-19" >> "$GITHUB_ENV"
+          # run_tests.sh / lint.sh call bare llvm-cov / llvm-profdata / clang-tidy / clang-format.
+          for t in llvm-cov llvm-profdata clang-tidy clang-format; do
+            sudo ln -sf "/usr/bin/${t}-19" "/usr/local/bin/${t}"
+          done
+
+      - name: Install default Clang
+        if: matrix.clang == 'latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang cmake ninja-build
+          echo "CXX=clang++" >> "$GITHUB_ENV"
+
+      - name: Build (library + examples)
+        run: |
+          cmake -S . -B build -DCMAKE_CXX_COMPILER="$CXX" \
+            -DCONNPOOL_BUILD_TESTS=ON -DCONNPOOL_BUILD_EXAMPLES=ON
+          cmake --build build -j"$(nproc)"
+
+      - name: Run example
+        run: ./build/connpool_demo
+
+      # The 100% line gate runs only on the pinned Clang 19 leg (see the matrix note); "latest"
+      # just runs the suite. The pinned leg owns coverage and the Codecov upload.
+      - name: Tests + coverage gate (100% lines)
+        if: matrix.clang == '19'
+        run: bash run_tests.sh
+
+      - name: Tests (latest, no coverage gate)
+        if: matrix.clang == 'latest'
+        run: ./build/connpool_tests
+
+      - name: Upload coverage to Codecov
+        if: matrix.clang == '19'
+        uses: step-security/codecov-action@367bf7e789f1b8e452a759be81c791de8d69b2f6 # v7.1.1
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: cpp/lcov.info
+          flags: cpp
+          name: cpp
+          fail_ci_if_error: false
+
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          use-policy-store: true
+          api-key: ${{ secrets.STEP_SECURITY_API_KEY }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Clang 19 toolchain (clang-tidy + clang-format)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-19 clang-tidy-19 clang-format-19 cmake
+          for t in clang-tidy clang-format; do
+            sudo ln -sf "/usr/bin/${t}-19" "/usr/local/bin/${t}"
+          done
+
+      - name: Lint gate (clang-tidy) + format report (warn-only)
+        run: bash lint.sh

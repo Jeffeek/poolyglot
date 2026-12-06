@@ -1,0 +1,11 @@
+# Format style for the C++ port. Tuned to the 4-space, 100-column house style the other
+# ports use; `lint.sh` runs this warn-only (never a CI gate), matching the repo convention.
+BasedOnStyle: Google
+IndentWidth: 4
+ColumnLimit: 100
+AccessModifierOffset: -4
+AllowShortFunctionsOnASingleLine: Inline
+AlwaysBreakTemplateDeclarations: Yes
+DerivePointerAlignment: false
+PointerAlignment: Left
+SortIncludes: CaseSensitive
