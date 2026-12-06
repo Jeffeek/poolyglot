@@ -55,6 +55,7 @@ jobs:
             go: ['go/**']
             rust: ['rust/**']
             swift: ['swift/**']
+            c-cpp: ['cpp/**']
             all: ['.github/workflows/codeql.yml']
 
       - name: Compute language matrix
@@ -63,7 +64,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           CHANGES: ${{ steps.filter.outputs.changes }}
         run: |
-          full='["python","javascript-typescript","csharp","java-kotlin","go","rust","swift"]'
+          full='["python","javascript-typescript","csharp","java-kotlin","go","rust","swift","c-cpp"]'
           if [ "$EVENT" != "pull_request" ]; then
             echo "languages=$full" >> "$GITHUB_OUTPUT"
           elif printf '%s' "$CHANGES" | grep -q '"all"'; then
@@ -125,7 +126,7 @@ jobs:
         uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: ${{ matrix.language }}
-          build-mode: ${{ (matrix.language == 'csharp' || matrix.language == 'java-kotlin' || matrix.language == 'go' || matrix.language == 'swift') && 'manual' || 'none' }}
+          build-mode: ${{ (matrix.language == 'csharp' || matrix.language == 'java-kotlin' || matrix.language == 'go' || matrix.language == 'swift' || matrix.language == 'c-cpp') && 'manual' || 'none' }}
           queries: security-extended
           # paths-ignore only applies to the interpreted extractors (python, javascript-typescript);
           # the compiled languages analyze whatever their build compiles.
@@ -157,6 +158,15 @@ jobs:
         if: matrix.language == 'swift'
         run: swift build
         working-directory: swift
+
+      - name: Build (c-cpp)
+        if: matrix.language == 'c-cpp'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang cmake ninja-build
+          cmake -S . -B build -DCMAKE_CXX_COMPILER=clang++ -DCONNPOOL_BUILD_TESTS=ON
+          cmake --build build -j"$(nproc)"
+        working-directory: cpp
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5

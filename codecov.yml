@@ -41,6 +41,10 @@ flags:
     paths:
       - swift/
     carryforward: true
+  cpp:
+    paths:
+      - cpp/
+    carryforward: true
 
 comment:
   layout: "condensed_header, flags, files"

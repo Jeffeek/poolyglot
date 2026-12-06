@@ -585,11 +585,77 @@ jobs:
           name: swift-dist
           path: connpool-swift-${{ env.VERSION }}.tar.gz
 
+  cpp:
+    # Like Go/Swift, C++ has no package registry here — the module is "published" by the git tag
+    # and the source archive attached to the GitHub Release. This job verifies + builds + runs the
+    # 100% gate + archives the module source.
+    runs-on: ubuntu-24.04
+    environment:
+      name: cpp
+      url: https://github.com/Jeffeek/poolyglot
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: cpp
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          use-policy-store: true
+          api-key: ${{ secrets.STEP_SECURITY_API_KEY }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Clang 19 + LLVM coverage tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-19 llvm-19 cmake ninja-build
+          echo "CXX=clang++-19" >> "$GITHUB_ENV"
+          for t in llvm-cov llvm-profdata; do
+            sudo ln -sf "/usr/bin/${t}-19" "/usr/local/bin/${t}"
+          done
+
+      # The tag is the source of truth; it must agree with the committed VERSION.
+      - name: Check tag matches VERSION
+        working-directory: .
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          FILE="$(cat VERSION)"
+          [ "$VERSION" = "$FILE" ] || { echo "tag ${GITHUB_REF_NAME} != VERSION ${FILE}"; exit 1; }
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      # --- verify the committed version macro matches the tag (release.sh sets it) ---
+      - name: Check CONNPOOL_VERSION matches tag
+        run: |
+          CV="$(sed -nE 's/^#define CONNPOOL_VERSION "(.*)"/\1/p' include/connpool/connpool.hpp | head -1)"
+          [ "$CV" = "$VERSION" ] || { echo "cpp version ${CV} != tag ${VERSION} (run release.sh)"; exit 1; }
+
+      # --- build + test ---
+      - name: Build (library)
+        run: |
+          cmake -S . -B build -DCMAKE_CXX_COMPILER="$CXX" -DCONNPOOL_BUILD_TESTS=ON
+          cmake --build build -j"$(nproc)"
+      - name: Tests + coverage gate (100% lines)
+        run: bash run_tests.sh
+
+      # --- archive the module source (the library is published by the v<version> git tag) ---
+      - name: Archive module source
+        working-directory: .
+        run: |
+          git archive --format=tar.gz --prefix="connpool-cpp-${VERSION}/" -o "connpool-cpp-${VERSION}.tar.gz" HEAD:cpp
+
+      - name: Upload artifacts for the GitHub Release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cpp-dist
+          path: connpool-cpp-${{ env.VERSION }}.tar.gz
+
   # Attach every language's built artifacts to the GitHub Release for this tag, so users get
   # verifiable binaries.
   # Runs only after all publishes succeed; creates the release if it does not exist yet.
   github-release:
-    needs: [python, dotnet, java, go, typescript, rust, swift]
+    needs: [python, dotnet, java, go, typescript, rust, swift, cpp]
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -45,6 +45,7 @@ except what the factory tells it.
 | **TypeScript** | `async` / Promises | ✅ stable | [![npm](https://img.shields.io/npm/v/%40jeffeek%2Fconnpool?logo=npm&logoColor=white&label=%40jeffeek%2Fconnpool)](https://www.npmjs.com/package/@jeffeek/connpool) | [![typescript coverage](https://img.shields.io/codecov/c/github/Jeffeek/poolyglot?flag=typescript&logo=codecov&label=)](https://app.codecov.io/gh/Jeffeek/poolyglot?flags%5B0%5D=typescript) | [`typescript/`](https://github.com/Jeffeek/poolyglot/tree/main/typescript) |
 | **Rust** | blocking + `tokio` | ✅ stable | [![crates.io](https://img.shields.io/crates/v/connpool-rs?logo=rust&logoColor=white&label=connpool-rs)](https://crates.io/crates/connpool-rs) | [![rust coverage](https://img.shields.io/codecov/c/github/Jeffeek/poolyglot?flag=rust&logo=codecov&label=)](https://app.codecov.io/gh/Jeffeek/poolyglot?flags%5B0%5D=rust) | [`rust/`](https://github.com/Jeffeek/poolyglot/tree/main/rust) |
 | **Swift** | blocking + `async`/`await` | ✅ stable | [SwiftPM (git tag)](https://github.com/Jeffeek/poolyglot/tree/main/swift) | [![swift coverage](https://img.shields.io/codecov/c/github/Jeffeek/poolyglot?flag=swift&logo=codecov&label=)](https://app.codecov.io/gh/Jeffeek/poolyglot?flags%5B0%5D=swift) | [`swift/`](https://github.com/Jeffeek/poolyglot/tree/main/swift) |
+| **C++** | blocking + C++20 coroutines | ✅ stable | [CMake (git tag)](https://github.com/Jeffeek/poolyglot/tree/main/cpp) | [![cpp coverage](https://img.shields.io/codecov/c/github/Jeffeek/poolyglot?flag=cpp&logo=codecov&label=)](https://app.codecov.io/gh/Jeffeek/poolyglot?flags%5B0%5D=cpp) | [`cpp/`](https://github.com/Jeffeek/poolyglot/tree/main/cpp) |
 
 Each language lives in its own top-level directory with its own build and tests, but shares one
 `VERSION`, one CHANGELOG per language, and the common behavior spec. CI runs a per-language workflow
@@ -58,6 +59,7 @@ Full per-language docs:
 - **[TypeScript →](https://github.com/Jeffeek/poolyglot/blob/main/typescript/README.md)**
 - **[Rust →](https://github.com/Jeffeek/poolyglot/blob/main/rust/README.md)**
 - **[Swift →](https://github.com/Jeffeek/poolyglot/blob/main/swift/README.md)**
+- **[C++ →](https://github.com/Jeffeek/poolyglot/blob/main/cpp/README.md)**
 
 ## Shared model
 
@@ -119,8 +121,9 @@ and circuit-breaker states.
 
 - **100% line + branch coverage**, gated in CI for each language (`run_tests.sh`).
 - **Static analysis in CI** — each language has a `lint` job and a `lint.sh` (ruff / Roslyn analyzers /
-  SpotBugs / golangci-lint / Biome / clippy). The gate blocks on bug & dead-code rules; formatting is
-  warn-only. **CodeQL** scans all six languages.
+  SpotBugs / golangci-lint / Biome / clippy / SwiftLint / clang-tidy). The gate blocks on bug & dead-code
+  rules; formatting is
+  warn-only. **CodeQL** scans every language.
 - Sync and async are **parallel implementations** of one model, with mirrored test suites.
 - Releases are cut from the root `VERSION` and published via **trusted publishing** (OIDC, no stored
   keys) to PyPI and NuGet, with built artifacts attached to each GitHub Release.

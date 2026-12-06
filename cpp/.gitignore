@@ -1,0 +1,8 @@
+/build/
+/build-cov/
+/build-ex/
+/build-tidy/
+*.profraw
+*.profdata
+lcov.info
+.DS_Store

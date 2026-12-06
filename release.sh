@@ -35,6 +35,7 @@ NPMPKG="typescript/package.json"
 NPMLOCK="typescript/package-lock.json"
 CARGO="rust/Cargo.toml"
 SWIFTVER="swift/Sources/ConnPool/Version.swift"
+CPPVER="cpp/include/connpool/connpool.hpp"
 
 # 1. clean working tree (nothing modified, staged, or untracked).
 [[ -z "$(git status --porcelain)" ]] || die "working tree not clean — commit or stash first."
@@ -71,6 +72,7 @@ sed -i -E "0,/^version = \".*\"/s//version = \"${VERSION}\"/" "$CARGO"
 # Swift carries no manifest version (SwiftPM resolves from the git tag); the version lives in a
 # `public let version = "..."` constant, bumped like Go's doc.go.
 sed -i -E "s/^public let version = \".*\"/public let version = \"${VERSION}\"/" "$SWIFTVER"
+sed -i -E "s/^#define CONNPOOL_VERSION \".*\"/#define CONNPOOL_VERSION \"${VERSION}\"/" "$CPPVER"
 
 # Guard against a manifest whose line didn't match the expected pattern (silent no-op).
 grep -q "^version = \"${VERSION}\"" "$PYPROJECT" || die "failed to set version in ${PYPROJECT}"
@@ -81,9 +83,10 @@ grep -q "\"version\": \"${VERSION}\"" "$NPMPKG" || die "failed to set version in
 [[ "$(grep -c "\"version\": \"${VERSION}\"" "$NPMLOCK")" -ge 2 ]] || die "failed to set version in ${NPMLOCK}"
 grep -q "^version = \"${VERSION}\"" "$CARGO" || die "failed to set version in ${CARGO}"
 grep -q "^public let version = \"${VERSION}\"" "$SWIFTVER" || die "failed to set version in ${SWIFTVER}"
+grep -q "^#define CONNPOOL_VERSION \"${VERSION}\"" "$CPPVER" || die "failed to set version in ${CPPVER}"
 
 # 5. show what's about to happen and confirm before anything leaves this machine.
-git add VERSION "$PYPROJECT" "$CSPROJ" "$POM" "$GODOC" "$NPMPKG" "$NPMLOCK" "$CARGO" "$SWIFTVER"
+git add VERSION "$PYPROJECT" "$CSPROJ" "$POM" "$GODOC" "$NPMPKG" "$NPMLOCK" "$CARGO" "$SWIFTVER" "$CPPVER"
 git status
 echo
 echo "release:  ${VERSION}"
