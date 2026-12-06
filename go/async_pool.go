@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"math/rand"
+	"math/rand" // #nosec G404 -- jitter PRNG, not security; seeded for deterministic tests + cross-language parity
 	"sync"
 	"time"
 )
