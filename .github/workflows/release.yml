@@ -526,7 +526,9 @@ jobs:
   # package is "published" purely by its v<version> git tag. So this job only verifies the version
   # constant, builds, runs the 100% test gate, and archives the module source for the GitHub Release.
   swift:
-    runs-on: ubuntu-latest
+    # Pinned to 24.04: the ubuntu2404 Swift toolchain SwiftyLab installs links libxml2.so.2, which
+    # ubuntu-latest (now 26.04) no longer ships.
+    runs-on: ubuntu-24.04
     environment:
       name: swift
       url: https://github.com/Jeffeek/poolyglot

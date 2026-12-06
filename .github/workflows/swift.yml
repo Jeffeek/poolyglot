@@ -21,7 +21,10 @@ defaults:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # Pinned to 24.04: the Swift toolchain SwiftyLab installs is the ubuntu2404 build, which links
+    # libxml2.so.2. ubuntu-latest now resolves to 26.04, which only ships libxml2.so.16, so the
+    # toolchain (and SwiftLint) fail to load their shared libs there.
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -66,7 +69,9 @@ jobs:
           fail_ci_if_error: false
 
   lint:
-    runs-on: ubuntu-latest
+    # See the test job: the ubuntu2404 Swift toolchain + SwiftLint need libxml2.so.2 (present on
+    # 24.04, not on the 26.04 that ubuntu-latest now is).
+    runs-on: ubuntu-24.04
     steps:
       - name: Harden the runner
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
