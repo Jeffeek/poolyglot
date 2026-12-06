@@ -1,0 +1,91 @@
+name: swift
+
+on:
+  push:
+    branches: [main]
+    paths: ["swift/**", ".github/workflows/swift.yml"]
+  pull_request:
+    paths: ["swift/**", ".github/workflows/swift.yml"]
+
+permissions:
+  contents: read
+
+# A newer commit on the same ref cancels in-flight runs (PRs only; never cancel a main run).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    working-directory: swift
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # A pinned Swift 6 (deterministic coverage line mapping; owns the gate + Codecov upload)
+        # plus the latest, which just builds + runs the suite.
+        swift: ["6.0", "latest"]
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          use-policy-store: true
+          api-key: ${{ secrets.STEP_SECURITY_API_KEY }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Swift ${{ matrix.swift }}
+        uses: swift-actions/setup-swift@682ff5c10b98c7c3b4ba549bd85dc8fde5450ec1 # v2.3.0
+        with:
+          swift-version: ${{ matrix.swift }}
+      - name: Build (library)
+        run: swift build
+      - name: Build + run example
+        run: swift run ConnPoolExample
+      # The 100% line gate runs only on the pinned Swift 6: llvm-cov's line mapping shifts with the
+      # toolchain version (async state-machine codegen leaves a few line artifacts that read as
+      # "uncovered" though exercised), so a strict 100% gate is only deterministic against one
+      # compiler. The pinned leg owns coverage (and the Codecov upload); latest just runs the suite.
+      - name: Tests + coverage gate (100% lines)
+        if: matrix.swift == '6.0'
+        run: bash run_tests.sh
+      - name: Tests (latest, no coverage gate)
+        if: matrix.swift == 'latest'
+        run: swift test
+
+      - name: Upload coverage to Codecov
+        if: matrix.swift == '6.0'
+        uses: step-security/codecov-action@367bf7e789f1b8e452a759be81c791de8d69b2f6 # v7.1.1
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: swift/lcov.info
+          flags: swift
+          name: swift
+          fail_ci_if_error: false
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          use-policy-store: true
+          api-key: ${{ secrets.STEP_SECURITY_API_KEY }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Swift
+        uses: swift-actions/setup-swift@682ff5c10b98c7c3b4ba549bd85dc8fde5450ec1 # v2.3.0
+        with:
+          swift-version: "6.0"
+      - name: Install SwiftLint
+        run: |
+          curl -sfL https://github.com/realm/SwiftLint/releases/download/0.57.0/swiftlint_linux.zip -o /tmp/swiftlint.zip
+          unzip -o /tmp/swiftlint.zip -d /tmp/swiftlint
+          echo "/tmp/swiftlint" >> "$GITHUB_PATH"
+      - name: Lint gate (SwiftLint)
+        run: /tmp/swiftlint/swiftlint lint --strict
+      - name: Format check (warn-only)
+        continue-on-error: true
+        run: swift format lint -r --configuration .swift-format Sources Tests Examples

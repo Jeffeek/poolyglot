@@ -1,0 +1,30 @@
+# SwiftLint config for the Swift member of poolyglot. Calibrated like the sibling languages: the
+# lint GATE is high-signal bug/dead-code rules only; style is report-only (opt_in rules left off,
+# and a few noisy defaults disabled) so the existing cross-language design passes without churn.
+included:
+  - Sources
+  - Tests
+  - Examples
+
+# Disable style rules that fight the deliberate 1:1-port design (long files mirror the sibling
+# implementations, @unchecked Sendable boxes are intentional, snake_case wire strings live in
+# string literals, etc.). Bug-smell rules stay on.
+disabled_rules:
+  - line_length
+  - file_length
+  - type_body_length
+  - function_body_length
+  - function_parameter_count
+  - cyclomatic_complexity
+  - identifier_name          # short ids (id, a, b, c, f, g) match the sibling ports
+  - type_name
+  - todo
+  - large_tuple
+  - nesting
+  - trailing_comma           # multi-line literals keep trailing commas (matches the other ports' formatters)
+  - force_try                # test harnesses force-try pool construction with a known-valid config
+
+# The gate should never trip on these existing patterns. (force_try is fully disabled above because
+# `--strict` escalates even warning-level findings to errors.) force_cast is an opt-in rule left
+# off; the explicit severity keeps it non-blocking if ever enabled.
+force_cast: warning
