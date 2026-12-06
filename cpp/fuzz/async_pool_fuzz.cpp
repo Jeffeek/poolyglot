@@ -147,8 +147,7 @@ Task<void> run(const std::uint8_t* data, std::size_t size) {
     co_await pool->close(1.0);
 
     PoolStats stats = pool->stats();
-    assert(stats.idle + stats.in_use == stats.size &&
-           "invariant violated: idle + in_use != size");
+    assert(stats.idle + stats.in_use == stats.size && "invariant violated: idle + in_use != size");
     co_return;
 }
 

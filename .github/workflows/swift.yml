@@ -30,8 +30,8 @@ jobs:
       matrix:
         # The pinned leg is an EXACT patch (6.0.3): llvm-cov's line mapping shifts between toolchain
         # versions, so the strict 100% gate is only deterministic against one compiler — pinning the
-        # patch keeps it from drifting within the 6.0 series. "latest" just builds + runs the suite.
-        swift: ["6.0.3", "latest"]
+        # patch keeps it from drifting within the 6.0 series. "6.4" just builds + runs the suite.
+        swift: ["6.0.3", "6.4"]
     steps:
       - name: Harden the runner
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
@@ -48,13 +48,13 @@ jobs:
         run: swift build
       - name: Build + run example
         run: swift run ConnPoolExample
-      # The 100% line gate runs only on the pinned 6.0.3 leg (see the matrix note); "latest" just
+      # The 100% line gate runs only on the pinned 6.0.3 leg (see the matrix note); "6.4" just
       # runs the suite. The pinned leg owns coverage and the Codecov upload.
       - name: Tests + coverage gate (100% lines)
         if: matrix.swift == '6.0.3'
         run: bash run_tests.sh
-      - name: Tests (latest, no coverage gate)
-        if: matrix.swift == 'latest'
+      - name: Tests (6.4, no coverage gate)
+        if: matrix.swift == '6.4'
         run: swift test
 
       - name: Upload coverage to Codecov
