@@ -42,7 +42,9 @@ jobs:
         if: matrix.clang == '19'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang-19 llvm-19 cmake ninja-build
+          # libclang-rt-19-dev provides libclang_rt.profile.a, which -fprofile-instr-generate
+          # links against (apt's clang-19 package doesn't pull it in; the silkeh/clang image does).
+          sudo apt-get install -y --no-install-recommends clang-19 llvm-19 libclang-rt-19-dev cmake ninja-build
           echo "CXX=clang++-19" >> "$GITHUB_ENV"
           # run_tests.sh / lint.sh call bare llvm-cov / llvm-profdata / clang-tidy / clang-format.
           for t in llvm-cov llvm-profdata clang-tidy clang-format; do
