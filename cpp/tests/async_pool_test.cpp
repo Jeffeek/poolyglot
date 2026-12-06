@@ -1179,3 +1179,152 @@ TEST(AsyncPoolTest, HealthCheckClosedMidValidation) {
     }());
     EXPECT_TRUE(pool->is_closed());
 }
+
+// --- sync + async pools: a factory that throws a non-std::exception hits the generic catch(...)
+// fallback ("unknown error") in create_with_retry and the events_.safe rethrow fallback. ---
+
+TEST(AsyncPoolTest, AsyncCreateThrowsNonStdExceptionHitsUnknownErrorFallback) {
+    auto factory = std::make_shared<AsyncFnFactory<Conn>>(
+        []() -> Task<Conn> { throw 42; });
+    PoolConfig cfg = plain(2);
+    cfg.retry.max_attempts = 1;
+    AsyncConnectionPool<Conn> pool(factory, cfg, AsyncPoolOptions<Conn>{});
+    sync_wait([&]() -> Task<void> {
+        bool threw = false;
+        try {
+            co_await pool.acquire();
+        } catch (const ConnectionCreateError&) {
+            threw = true;
+        }
+        EXPECT_TRUE(threw);
+        co_return;
+    }());
+}
+
+// --- async pool: is_healthy()/close_conn() catch(...) fallbacks for non-std::exception throws
+// from validate()/close(). ---
+
+TEST(AsyncPoolTest, AsyncValidateThrowsNonStdExceptionTreatedUnhealthy) {
+    AsyncHarness h;
+    auto factory = std::make_shared<AsyncFnFactory<Conn>>(
+        [fac = h.fac]() -> Task<Conn> { co_return fac->do_create(); });
+    factory->with_validate([](const Conn&) -> Task<bool> { throw 7; });
+    PoolConfig cfg = plain(5);
+    cfg.validate_after_idle = 5.0;
+    cfg.max_lifetime = std::nullopt;
+    cfg.max_idle_time = std::nullopt;
+    AsyncPoolOptions<Conn> opts;
+    opts.name = "test";
+    opts.clock = h.clock;
+    opts.rng = std::make_unique<SystemRng>(1);
+    AsyncConnectionPool<Conn> pool(factory, cfg, std::move(opts));
+    sync_wait([&]() -> Task<void> {
+        Conn a = co_await pool.acquire();
+        co_await pool.release(a);
+        h.clock->advance(10.0);
+        Conn b = co_await pool.acquire();  // validate throws -> treated unhealthy -> fresh conn
+        EXPECT_NE(b.id, a.id);
+        co_await pool.release(b);
+        co_return;
+    }());
+}
+
+TEST(AsyncPoolTest, AsyncCloseThrowsNonStdExceptionIsLoggedAndSwallowed) {
+    AsyncHarness h;
+    auto factory = std::make_shared<AsyncFnFactory<Conn>>(
+        [fac = h.fac]() -> Task<Conn> { co_return fac->do_create(); });
+    factory->with_close([](const Conn&) -> Task<void> { throw 9; });
+    PoolConfig cfg = plain(5);
+    AsyncPoolOptions<Conn> opts;
+    opts.name = "test";
+    opts.clock = h.clock;
+    opts.rng = std::make_unique<SystemRng>(1);
+    AsyncConnectionPool<Conn> pool(factory, cfg, std::move(opts));
+    sync_wait([&]() -> Task<void> {
+        Conn a = co_await pool.acquire();
+        co_await pool.discard(a);  // close() throws non-std::exception -> caught + logged
+        EXPECT_EQ(pool.stats().closed, 1u);
+        co_return;
+    }());
+}
+
+// --- async pool: sleep_logical's real-clock branch (a one-shot executor timer), reached when
+// retry backoff must actually wait under a real SystemClock. ---
+
+TEST(AsyncPoolTest, AsyncRetryBackoffUnderRealClockUsesTimer) {
+    auto state = std::make_shared<FactoryState>();
+    state->fail_next_creates(1);
+    auto factory = std::make_shared<AsyncTestFactory>(state);
+    factory->set_block_create(std::make_shared<std::atomic<bool>>(false));
+    PoolConfig cfg = plain(2);
+    cfg.retry.max_attempts = 3;
+    cfg.retry.base_delay = 0.01;
+    cfg.retry.jitter = 0.0;
+    AsyncPoolOptions<Conn> opts;
+    opts.name = "test";
+    opts.clock = nullptr;  // real SystemClock
+    opts.rng = std::make_unique<SystemRng>(1);
+    AsyncConnectionPool<Conn> pool(factory, cfg, std::move(opts));
+    sync_wait([&]() -> Task<void> {
+        Conn a = co_await pool.acquire();  // first create fails, backoff sleeps via timer, then ok
+        co_await pool.release(a);
+        co_return;
+    }());
+}
+
+// --- async pool: the same duplicate-vs-idle collision as the sync test above, but driven on the
+// single-threaded cooperative executor. A local factory's create() blocks on an AsyncCondition
+// with no deadline (so no executor timer can preempt it, unlike AsyncTestFactory's gate) until
+// the test calls notify: force both creates to return the same id, park the second acquire's
+// create() on that condition, release the first connection to idle, then wake the condition so
+// the second create's id collides with the now-idle connection. ---
+
+TEST(AsyncPoolTest, AsyncDuplicateAgainstIdleListRejected) {
+    auto cond = std::make_shared<AsyncCondition>();
+    auto open = std::make_shared<bool>(false);
+    auto next_id = std::make_shared<std::uint64_t>(1);
+    auto factory = std::make_shared<AsyncFnFactory<Conn>>([cond, open, next_id]() -> Task<Conn> {
+        if (!*open) {
+            co_await cond->wait(std::nullopt);
+        }
+        co_return Conn(*next_id);
+    });
+    PoolConfig cfg = plain(2);
+    cfg.create_timeout = std::nullopt;  // no deadline to race the condition below
+    AsyncConnectionPool<Conn> pool(factory, cfg, AsyncPoolOptions<Conn>{});
+
+    // First acquire: condition already "open", create() returns immediately with id 1.
+    *open = true;
+    Conn a = sync_wait(pool.acquire());
+    *open = false;
+
+    // Second acquire: create() parks on `cond` (no deadline, so nothing preempts it). Release `a`
+    // to idle while it's parked, then wake the condition so the second create also returns id 1,
+    // colliding with the idle entry.
+    bool threw = false;
+    Task<void> second = [&]() -> Task<void> {
+        try {
+            co_await pool.acquire(Timeout::infinite());
+        } catch (const ConnectionCreateError&) {
+            threw = true;
+        }
+        co_return;
+    }();
+
+    Executor exec;
+    Executor* prev = current_executor();
+    current_executor() = &exec;
+    exec.schedule(second.handle());
+    exec.run_until([&] { return second.handle().done(); });  // parks mid-create on `cond`
+    ASSERT_FALSE(second.handle().done()) << "sanity: racer must still be parked on the condition";
+
+    sync_wait(pool.release(a));  // id 1 now idle
+    EXPECT_EQ(pool.stats().idle, 1u) << "sanity: release must park `a` before waking the racer";
+    *open = true;
+    cond->notify_all();
+    exec.run_until([&] { return second.handle().done(); });
+    current_executor() = prev;
+
+    EXPECT_TRUE(threw);
+    EXPECT_EQ(pool.stats().idle, 1u);
+}

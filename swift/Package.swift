@@ -30,5 +30,12 @@ let package = Package(
             dependencies: ["ConnPool"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
+        .executableTarget(
+            name: "ConnPoolFuzz",
+            dependencies: ["ConnPool"],
+            path: "fuzz",
+            exclude: ["README.md"],
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
     ]
 )

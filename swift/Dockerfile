@@ -1,7 +1,7 @@
 # Why this Dockerfile exists
 # ===========================
 # The reference Swift toolchain for this port is Linux (that is what CI runs, and what the
-# `swift:latest` image ships). On some developer machines — notably Windows, where the Swift 6.x
+# `swift:6.4.3-slim` image ships). On some developer machines — notably Windows, where the Swift 6.x
 # toolchain currently crashes on `swift build` with a VCTools layout assertion — there is no
 # working local toolchain to compile or test against. This image gives every contributor the exact
 # same Linux Swift toolchain CI uses, so `swift build` / `swift test` / `./run_tests.sh` behave
@@ -21,7 +21,7 @@
 #
 # (On Git Bash / MSYS set `MSYS_NO_PATHCONV=1` so the `-v`/`-w` paths are not mangled.)
 
-FROM swift:latest
+FROM swift:6.4.3-slim
 
 # llvm-cov / llvm-profdata for the LCOV coverage gate in run_tests.sh.
 RUN apt-get update \

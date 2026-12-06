@@ -73,6 +73,27 @@ import Testing
         let err = await captureError { _ = try await reg.withConnection("a") { _ in () } }
         #expect(err is PoolError)
     }
+
+    // MARK: - async registry withConnection throwing body
+
+    @Test func asyncRegistryWithConnectionReleasesWhenBodyThrows() async throws {
+        let h = AsyncHarness()
+        let fac = h.fac
+        var cfg = PoolConfig(maxSize: 2)
+        cfg.maintenanceInterval = nil
+        cfg.breaker = nil
+        let reg = AsyncPoolRegistry<String, AsyncTestFactory>(
+            factoryFor: { _ in AsyncTestFactory(fac) },
+            config: cfg,
+            clock: h.clock)
+        let err = await captureError {
+            _ = try await reg.withConnection("a") { _ -> Int in throw SampleError(message: "x") }
+        }
+        #expect(err is SampleError)
+        let p = try reg.pool("a")
+        #expect(p.stats().released == 1)
+        await reg.close()
+    }
 }
 
 /// The real guard that Swift stays a drop-in replacement: every wire string and every default

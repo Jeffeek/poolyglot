@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -758,4 +759,132 @@ TEST(SyncPoolTest, DroppingPoolWithoutCloseStopsSweeper) {
     pool->open();
     pool.reset();  // Inner::~Inner() signals the sweeper to stop and joins it
     std::this_thread::sleep_for(std::chrono::milliseconds(30));
+}
+
+// --- sync + async pools: a factory that throws a non-std::exception hits the generic catch(...)
+// fallback ("unknown error") in create_with_retry and the events_.safe rethrow fallback. ---
+
+TEST(SyncPoolTest, SyncCreateThrowsNonStdExceptionHitsUnknownErrorFallback) {
+    Harness h;
+    auto factory = std::make_shared<FnFactory<Conn>>([]() -> Conn { throw 42; });
+    PoolConfig cfg = plain(2);
+    cfg.retry.max_attempts = 1;
+    ConnectionPool<Conn> pool(factory, cfg, PoolOptions<Conn>{});
+    EXPECT_THROW(pool.acquire(Timeout::unset()), ConnectionCreateError);
+}
+
+// --- sync pool: with_connection's void-return path propagates an exception thrown by the body
+// (not by acquire), hitting the `catch (...) { release(...); throw; }` branch. ---
+
+TEST(SyncPoolTest, WithConnectionVoidBodySucceedsAndReleases) {
+    Harness h;
+    auto pool = h.pool(plain(5));
+    pool.with_connection(Timeout::unset(), [](const Conn&) -> void {});  // void success path
+    EXPECT_EQ(pool.stats().released, 1u);
+}
+
+TEST(SyncPoolTest, WithConnectionVoidBodyThrowReleasesAndRethrows) {
+    Harness h;
+    auto pool = h.pool(plain(5));
+    EXPECT_THROW(pool.with_connection(Timeout::unset(),
+                                      [](const Conn&) -> void { throw std::runtime_error("boom"); }),
+                 std::runtime_error);
+    // the connection was released back, not leaked as still checked out
+    EXPECT_EQ(pool.stats().released, 1u);
+    Conn a = pool.acquire(Timeout::unset());
+    pool.release(a);
+}
+
+// --- sync pool: with_connection's non-void-return path also propagates an exception thrown by
+// the body, hitting its own `catch (...) { release(...); throw; }` branch (a distinct template
+// instantiation from the void overload above). ---
+
+TEST(SyncPoolTest, WithConnectionNonVoidBodyThrowReleasesAndRethrows) {
+    Harness h;
+    auto pool = h.pool(plain(5));
+    EXPECT_THROW(pool.with_connection(Timeout::unset(),
+                                      [](const Conn&) -> int { throw std::runtime_error("boom"); }),
+                 std::runtime_error);
+    EXPECT_EQ(pool.stats().released, 1u);
+}
+
+// --- sync pool: a freshly created connection colliding with one sitting in the idle list (not
+// just checked_out) hits the duplicate-vs-idle branch. A gated factory lets a second create run
+// concurrently with a release that parks the same id into idle. ---
+
+TEST(SyncPoolTest, DuplicateAgainstIdleListRejected) {
+    auto gate_mu = std::make_shared<std::mutex>();
+    auto gate_cv = std::make_shared<std::condition_variable>();
+    auto release_parked = std::make_shared<bool>(false);
+    auto allow_create = std::make_shared<bool>(false);
+
+    // Both creates return the same fixed id, modelling a buggy factory that reuses identity.
+    auto factory = std::make_shared<FnFactory<Conn>>(
+        [gate_mu, gate_cv, release_parked, allow_create]() -> Conn {
+            std::unique_lock<std::mutex> lock(*gate_mu);
+            // The *second* create (the racer) waits until the first connection is parked idle.
+            if (!*allow_create) {
+                gate_cv->wait(lock, [&] { return *allow_create; });
+            }
+            return Conn(1);
+        });
+
+    PoolConfig cfg = plain(2);
+    cfg.maintenance_interval = std::nullopt;
+    cfg.breaker = std::nullopt;
+    ConnectionPool<Conn> pool(factory, cfg, PoolOptions<Conn>{});
+
+    // First acquire: allow its create to proceed immediately (allow_create starts false, so set
+    // it true, create #1, then flip back false to gate the second create).
+    {
+        std::lock_guard<std::mutex> lock(*gate_mu);
+        *allow_create = true;
+    }
+    gate_cv->notify_all();
+    Conn a = pool.acquire(Timeout::unset());
+    {
+        std::lock_guard<std::mutex> lock(*gate_mu);
+        *allow_create = false;
+    }
+
+    // Start a second acquire on another thread: it reserves a slot and blocks inside create()
+    // on the gate.
+    std::thread racer([&] {
+        try {
+            pool.acquire(Timeout::unset());
+        } catch (const ConnectionCreateError&) {
+            // expected: duplicate vs. idle
+        }
+    });
+    // Give the racer time to reserve its slot and block inside create().
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+
+    // Release `a` (id=1) back to idle while the racer is still blocked in create().
+    pool.release(a);
+
+    // Now let the racer's create() return — also id=1 — colliding with the idle entry.
+    {
+        std::lock_guard<std::mutex> lock(*gate_mu);
+        *allow_create = true;
+    }
+    gate_cv->notify_all();
+    racer.join();
+
+    // The idle connection (id=1) must still be there; the racer's duplicate was rejected and its
+    // slot freed rather than corrupting the pool.
+    EXPECT_EQ(pool.stats().idle, 1u);
+}
+
+// --- sync pool: close_conn()'s generic catch(...) fallback ("panic closing") fires when
+// factory.close() throws something that is not a std::exception. ---
+
+TEST(SyncPoolTest, SyncCloseThrowsNonStdExceptionHitsPanicClosingFallback) {
+    Harness h;
+    auto factory = std::make_shared<FnFactory<Conn>>([]() -> Conn { return Conn(1); });
+    factory->with_close([](const Conn&) { throw 7; });
+    PoolConfig cfg = plain(2);
+    ConnectionPool<Conn> pool(factory, cfg, PoolOptions<Conn>{});
+    Conn a = pool.acquire(Timeout::unset());
+    pool.discard(a);  // close() throws non-std::exception -> caught + logged, not propagated
+    EXPECT_EQ(pool.stats().closed, 1u);
 }

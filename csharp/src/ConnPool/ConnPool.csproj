@@ -3,7 +3,7 @@
   <PropertyGroup>
     <!-- netstandard2.1: usable from .NET Core 3.0+, .NET 5+, and Mono/Xamarin/Unity. -->
     <TargetFramework>netstandard2.1</TargetFramework>
-    <LangVersion>latest</LangVersion>
+    <LangVersion>15</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>

@@ -506,4 +506,59 @@ import Testing
         try await p.release(a)
         #expect(rec.acquired == 1)
     }
+
+    // MARK: - async withConnection
+
+    @Test func asyncWithConnectionRunsAndReleases() async throws {
+        let h = AsyncHarness()
+        let p = h.pool(plain(2))
+        let id = try await p.withConnection { $0.id }
+        #expect(id >= 1)
+        #expect(p.stats().released == 1)
+    }
+
+    @Test func asyncWithConnectionReleasesWhenBodyThrows() async throws {
+        let h = AsyncHarness()
+        let p = h.pool(plain(2))
+        let err = await captureError {
+            try await p.withConnection { _ -> Int in throw SampleError(message: "boom") }
+        }
+        #expect(err is SampleError)
+        #expect(p.stats().released == 1)  // released despite the throw
+    }
+
+    // MARK: - async create failure with no limit at all
+
+    @Test func asyncCreateFailsWithNoLimit() async throws {
+        let h = AsyncHarness.withSystemClock()
+        h.fac.failNextCreates(1)
+        var cfg = plain(2)
+        cfg.createTimeout = nil  // no create timeout …
+        cfg.retry = .noRetry()
+        let p = h.pool(cfg)
+        // … and an infinite acquire deadline → createLimit is nil → the un-raced create path.
+        #expect(isConnectionCreate(await captureError { try await p.acquire(.infinite) }))
+    }
+
+    // MARK: - async cancel of a borrow while the pool is closing
+
+    @Test func asyncCancelBorrowWhileClosedFreesSlot() async throws {
+        let h = AsyncHarness.withSystemClock()
+        var cfg = plain(1)
+        cfg.validateAfterIdle = 0.0  // always validate on checkout
+        cfg.maxLifetime = nil
+        cfg.maxIdleTime = nil
+        let p = h.pool(cfg)
+        let a = try await p.acquire()
+        try await p.release(a)  // one idle connection
+        h.fac.setValidateDelayMs(1000)  // next checkout stalls in validate
+        let acq = Task { try await p.acquire(.infinite) }
+        try await Task.sleep(nanoseconds: 20_000_000)
+        await p.close()  // close while the borrow is mid-validation
+        acq.cancel()
+        _ = try? await acq.value
+        try await Task.sleep(nanoseconds: 30_000_000)
+        #expect(p.isClosed)
+        #expect(p.stats().size == 0)
+    }
 }

@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   csharp:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - name: Harden the runner
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
@@ -34,8 +34,7 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: |
-            8.0.x
-            10.0.x
+            11.0.x
 
       - name: Install clang (libFuzzer) + SharpFuzz CLI
         run: |
@@ -47,7 +46,7 @@ jobs:
         run: dotnet build csharp/fuzz/ConnPool.Fuzz/ConnPool.Fuzz.csproj -c Release
 
       - name: Instrument the library DLL
-        run: sharpfuzz csharp/fuzz/ConnPool.Fuzz/bin/Release/net8.0/ConnPool.dll
+        run: sharpfuzz csharp/fuzz/ConnPool.Fuzz/bin/Release/net11.0/ConnPool.dll
 
       - name: Build the libfuzzer-dotnet loader
         run: |
@@ -65,7 +64,7 @@ jobs:
           mkdir -p csharp/fuzz/corpus
           ./libfuzzer-dotnet \
             --target_path="$(command -v dotnet)" \
-            --target_arg="$PWD/csharp/fuzz/ConnPool.Fuzz/bin/Release/net8.0/ConnPool.Fuzz.dll" \
+            --target_arg="$PWD/csharp/fuzz/ConnPool.Fuzz/bin/Release/net11.0/ConnPool.Fuzz.dll" \
             csharp/fuzz/corpus \
             -max_total_time="$FUZZ_SECONDS"
 

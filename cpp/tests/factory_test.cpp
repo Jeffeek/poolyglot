@@ -6,12 +6,23 @@
 #include <stdexcept>
 #include <string>
 
+#include "connpool/factories/async_factory.hpp"
+
 using namespace connpool;
 
 namespace {
 
 struct Boom : std::runtime_error {
     explicit Boom(const std::string& m) : std::runtime_error(m) {}
+};
+
+struct AsyncBoom : std::runtime_error {
+    explicit AsyncBoom(const std::string& m) : std::runtime_error(m) {}
+};
+
+class MinimalAsyncFactory : public AsyncConnectionFactory<std::uint32_t> {
+public:
+    Task<std::uint32_t> create() override { co_return 1u; }
 };
 
 }  // namespace
@@ -60,4 +71,41 @@ TEST(FactoryTest, DefaultsApplyToMinimalImpl) {
     EXPECT_NO_THROW(m.close(1u));
     Boom e("x");
     EXPECT_FALSE(m.is_fatal_error(e));
+}
+
+TEST(FactoryTest, AsyncFactoryDefaultsApplyToMinimalImpl) {
+    MinimalAsyncFactory f;
+    EXPECT_EQ(sync_wait(f.create()), 1u);
+    EXPECT_TRUE(sync_wait(f.validate(1u)));
+    EXPECT_NO_THROW(sync_wait(f.reset(1u)));
+    EXPECT_NO_THROW(sync_wait(f.close(1u)));
+    AsyncBoom e("x");
+    EXPECT_FALSE(f.is_fatal_error(e));
+}
+
+TEST(FactoryTest, AsyncFnFactoryDefaultsApplyWhenUnset) {
+    AsyncFnFactory<std::uint32_t> f([]() -> Task<std::uint32_t> { co_return 7u; });
+    EXPECT_EQ(sync_wait(f.create()), 7u);
+    EXPECT_TRUE(sync_wait(f.validate(7u)));
+    EXPECT_NO_THROW(sync_wait(f.reset(7u)));
+    EXPECT_NO_THROW(sync_wait(f.close(7u)));
+    AsyncBoom e("x");
+    EXPECT_FALSE(f.is_fatal_error(e));
+}
+
+TEST(FactoryTest, AsyncFnFactoryCustomHooksAreUsed) {
+    AsyncFnFactory<std::uint32_t> f([]() -> Task<std::uint32_t> { co_return 1u; });
+    f.with_validate([](const std::uint32_t& c) -> Task<bool> { co_return c == 1u; })
+        .with_reset([](const std::uint32_t&) -> Task<void> { throw AsyncBoom("reset boom"); })
+        .with_close([](const std::uint32_t&) -> Task<void> { throw AsyncBoom("close boom"); })
+        .with_is_fatal_error(
+            [](const std::exception& e) { return std::string(e.what()) == "fatal"; });
+    EXPECT_TRUE(sync_wait(f.validate(1u)));
+    EXPECT_FALSE(sync_wait(f.validate(2u)));
+    EXPECT_THROW(sync_wait(f.reset(1u)), AsyncBoom);
+    EXPECT_THROW(sync_wait(f.close(1u)), AsyncBoom);
+    AsyncBoom fatal("fatal");
+    AsyncBoom ok("meh");
+    EXPECT_TRUE(f.is_fatal_error(fatal));
+    EXPECT_FALSE(f.is_fatal_error(ok));
 }

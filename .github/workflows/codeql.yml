@@ -24,7 +24,7 @@ jobs:
   # itself changed. This keeps PR CI from rebuilding/reanalyzing 5 untouched
   # languages on a single-folder change.
   changes:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       pull-requests: read
@@ -80,7 +80,7 @@ jobs:
     # Swift's CodeQL extractor only runs on macOS, and needs an x86_64 runner — the macos-14
     # label migrated to arm64, which the extractor rejects ("macos-14-arm64... not supported").
     # macos-13 is the last Intel default runner. Everything else stays on cheap Linux runners.
-    runs-on: ${{ matrix.language == 'swift' && 'macos-13' || 'ubuntu-latest' }}
+    runs-on: ${{ matrix.language == 'swift' && 'macos-13' || 'ubuntu-26.04' }}
     timeout-minutes: 120
     permissions:
       contents: read
@@ -184,7 +184,7 @@ jobs:
     name: codeql
     needs: [changes, analyze]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - name: Harden the runner
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
