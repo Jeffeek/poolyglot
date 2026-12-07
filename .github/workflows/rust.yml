@@ -30,7 +30,7 @@ jobs:
         rust: ["1.85.0", "stable"]
     steps:
       - name: Harden the runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           use-policy-store: true
           api-key: ${{ secrets.STEP_SECURITY_API_KEY }}
@@ -47,7 +47,7 @@ jobs:
         run: cargo build --features tokio
       - name: Install cargo-llvm-cov
         if: matrix.rust == '1.85.0'
-        uses: step-security/taiki-e-install-action@76747d22a7567cc4438546a84f11bdf18e670ab8 # v2.87.32
+        uses: step-security/taiki-e-install-action@2918670274e9ac3f5d8d56832c877ff0aaf089e4 # v2.90.11
         with:
           tool: cargo-llvm-cov
       # The 100% line gate runs only on the pinned MSRV: cargo-llvm-cov's line mapping shifts with
@@ -83,7 +83,7 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - name: Harden the runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           use-policy-store: true
           api-key: ${{ secrets.STEP_SECURITY_API_KEY }}
