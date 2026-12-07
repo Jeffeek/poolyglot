@@ -90,7 +90,7 @@ grep -q "ConnPool.version == \"${VERSION}\"" "$SWIFTTEST" || die "failed to set 
 grep -q "^#define CONNPOOL_VERSION \"${VERSION}\"" "$CPPVER" || die "failed to set version in ${CPPVER}"
 
 # 5. show what's about to happen and confirm before anything leaves this machine.
-git add VERSION "$PYPROJECT" "$CSPROJ" "$POM" "$GODOC" "$NPMPKG" "$NPMLOCK" "$CARGO" "$SWIFTVER" "$CPPVER"
+git add VERSION "$PYPROJECT" "$CSPROJ" "$POM" "$GODOC" "$NPMPKG" "$NPMLOCK" "$CARGO" "$SWIFTVER" "$SWIFTTEST" "$CPPVER"
 git status
 echo
 echo "release:  ${VERSION}"
