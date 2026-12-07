@@ -155,6 +155,6 @@ import Testing
         #expect(b.recoveryTimeout == 30.0)
         #expect(b.halfOpenMaxCalls == 1)
         #expect(b.successThreshold == 1)
-        #expect(ConnPool.version == "1.0.17")
+        #expect(ConnPool.version == "1.0.19")
     }
 }

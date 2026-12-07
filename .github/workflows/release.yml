@@ -47,6 +47,7 @@ jobs:
 
       - name: Install (hash-pinned dev + build tools, then editable package)
         run: |
+          pip install --require-hashes -r requirements-dev.txt
           pip install --require-hashes -r requirements-release.txt
           pip install -e . --no-deps
 
@@ -610,7 +611,7 @@ jobs:
       - name: Install Clang 19 + LLVM coverage tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang-19 llvm-19 cmake ninja-build
+          sudo apt-get install -y --no-install-recommends clang-19 llvm-19 libclang-rt-19-dev cmake ninja-build
           echo "CXX=clang++-19" >> "$GITHUB_ENV"
           for t in llvm-cov llvm-profdata; do
             sudo ln -sf "/usr/bin/${t}-19" "/usr/local/bin/${t}"
