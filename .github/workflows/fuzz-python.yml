@@ -39,8 +39,9 @@ jobs:
         with:
           tools: clang clang++
 
+      # Hash-locked (python/fuzz/requirements.txt); Dependabot keeps the pin current.
       - name: Install Atheris
-        run: pip install atheris
+        run: pip install --require-hashes -r python/fuzz/requirements.txt
 
       - name: Fuzz the async pool harness
         working-directory: python

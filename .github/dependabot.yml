@@ -105,7 +105,9 @@ updates:
 
   # Python / pip
   - package-ecosystem: pip
-    directory: /python
+    directories:
+      - /python
+      - /python/fuzz
     schedule:
       interval: weekly
       day: monday

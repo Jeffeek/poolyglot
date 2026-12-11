@@ -24,7 +24,7 @@ cmake --build cpp/fuzz/build -j
 
 ### No local Clang (e.g. Windows)?
 
-Use the same pinned toolchain CI uses (`cpp/Dockerfile`, `silkeh/clang:19`); on
+Use the same pinned toolchain CI uses (`cpp/Dockerfile`, `silkeh/clang:19` by digest); on
 Git Bash prefix docker commands with `MSYS_NO_PATHCONV=1` so the mount paths
 aren't rewritten:
 

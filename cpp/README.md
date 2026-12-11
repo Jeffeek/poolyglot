@@ -90,7 +90,7 @@ used by the blocking pool's background sweeper).
 
 ### No local C++20/Clang toolchain? Use Docker
 
-`cpp/Dockerfile` pins the exact Clang image CI uses (`silkeh/clang:19`), with
+`cpp/Dockerfile` pins the exact Clang image CI uses (`silkeh/clang:19`, by digest), with
 `llvm-cov`, `llvm-profdata`, `clang-tidy` and `clang-format` included — so
 `cmake`/`ctest`/`run_tests.sh` and the 100% coverage gate are reproducible
 off-CI (e.g. on Windows). It's a dev/CI convenience only; the library ships no

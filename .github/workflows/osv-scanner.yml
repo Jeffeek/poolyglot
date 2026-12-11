@@ -25,10 +25,9 @@ on:
       - "**/requirements*.txt"
       - ".github/workflows/osv-scanner.yml"
 
+# Read-only at the top; each scan job grants itself the write it needs (SARIF upload).
 permissions:
-  actions: read
   contents: read
-  security-events: write
 
 # A newer commit on the same ref cancels in-flight runs (PRs only; never cancel a main run).
 concurrency:
@@ -38,6 +37,10 @@ concurrency:
 jobs:
   scan-scheduled:
     if: ${{ github.event_name == 'push' || github.event_name == 'schedule' }}
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
     uses: "google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@d3c1414ded37de590f207572e37a7d180f1d0ef7" # v2.7.0
     with:
       scan-args: |-
@@ -46,6 +49,10 @@ jobs:
 
   scan-pr:
     if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
     uses: "google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@d3c1414ded37de590f207572e37a7d180f1d0ef7" # v2.7.0
     with:
       scan-args: |-

@@ -138,7 +138,8 @@ swift run ConnPoolExample         # runnable blocking + async demo
 
 ### No local Swift toolchain? Use Docker
 
-CI runs on the Linux Swift toolchain, and so does the `swift:latest` image. If
+CI runs on the Linux Swift toolchain, and so does the `swift:6.4.3-slim` image
+(pinned by digest; Dependabot bumps it). If
 you cannot build locally (e.g. the Windows Swift 6.x toolchain crashes
 `swift build` with a VCTools layout assertion), a `Dockerfile` here gives you
 the exact toolchain CI uses — so `swift build` / `swift test` / `./run_tests.sh`
