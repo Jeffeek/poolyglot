@@ -19,7 +19,7 @@
 #
 # (On Git Bash / MSYS set `MSYS_NO_PATHCONV=1` so the `-v`/`-w` paths are not mangled.)
 
-FROM silkeh/clang:19@sha256:f5ce959d91f059acf5a4b3f1c19f46713c4b2881c7d7cd1d5143ca1d1412277f
+FROM silkeh/clang:20@sha256:10854c9a1b4b8fa550b7c2261d298d9d078f5b89aebd50e7576d8599419cbbfd
 
 # cmake + git (FetchContent pulls GoogleTest) + the llvm coverage/format tooling the scripts use.
 # The silkeh/clang image already ships clang/clang-tidy/clang-format/llvm-cov/llvm-profdata/cmake;
