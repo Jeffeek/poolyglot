@@ -12,7 +12,7 @@ library stays standard-library-only. The deterministic twin that runs in CI is
 Atheris needs clang/libFuzzer (Linux; it is not importable on Windows):
 
 ```bash
-pip install atheris
+pip install --require-hashes -r fuzz/requirements.txt   # hash-locked, same pin CI uses
 ```
 
 ## Build & run
