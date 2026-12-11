@@ -7,6 +7,7 @@ using namespace connpool;
 TEST(ConfigTest, IdleStrategyWireValues) {
     EXPECT_STREQ(idle_strategy_value(IdleStrategy::Lifo), "lifo");
     EXPECT_STREQ(idle_strategy_value(IdleStrategy::Fifo), "fifo");
+    EXPECT_STREQ(idle_strategy_value(static_cast<IdleStrategy>(99)), "");  // out-of-range fallback
 }
 
 TEST(ConfigTest, DefaultsMatchSpec) {
@@ -123,6 +124,10 @@ TEST(ConfigTest, RejectsOutOfRangeLifetimeJitter) {
     } catch (const PoolConfigError& e) {
         EXPECT_STREQ(e.what(), "lifetime_jitter must be within [0, 1]");
     }
+
+    PoolConfig neg;
+    neg.lifetime_jitter = -0.1;
+    EXPECT_THROW(neg.validate(), PoolConfigError);
 }
 
 TEST(ConfigTest, RejectsZeroMaxUses) {

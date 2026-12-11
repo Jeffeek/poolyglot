@@ -40,6 +40,14 @@ TEST(RetryTest, ValidateRules) {
     RetryPolicy bad_jitter;
     bad_jitter.jitter = 1.5;
     EXPECT_THROW(bad_jitter.validate(), PoolConfigError);
+
+    RetryPolicy bad_max_delay;
+    bad_max_delay.max_delay = -1.0;
+    EXPECT_THROW(bad_max_delay.validate(), PoolConfigError);
+
+    RetryPolicy negative_jitter;
+    negative_jitter.jitter = -0.1;
+    EXPECT_THROW(negative_jitter.validate(), PoolConfigError);
 }
 
 TEST(RetryTest, ShouldRetryPredicate) {

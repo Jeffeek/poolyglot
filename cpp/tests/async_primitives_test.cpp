@@ -215,3 +215,86 @@ TEST(AsyncPrimitivesTest, UnlinkRemovesDestroyedWaiterAmongMultiple) {
 
     EXPECT_TRUE(b_woken);
 }
+
+// --- pools/async_primitives.hpp: Task moves with null handles and self-move ---
+
+TEST(AsyncPrimitivesTest, TaskMovesNullHandleAndSelfMove) {
+    Task<int> a = immediate(3);
+    Task<int> b = std::move(a);  // a is now null; its destructor skips destroy()
+    Task<int> c;                 // default-constructed: null handle
+    c = std::move(b);            // move-assign into a null handle
+    Task<int>& alias = c;
+    c = std::move(alias);        // self-move is a no-op
+    Task<int> d = immediate(9);
+    d = std::move(c);            // destroys d's own handle before taking c's
+    EXPECT_EQ(sync_wait(std::move(d)), 3);
+}
+
+TEST(AsyncPrimitivesTest, TaskVoidMoveIntoEmptyAndSelfMove) {
+    auto out = std::make_shared<int>(0);
+    Task<void> a = void_task(out);
+    Task<void> b;
+    b = std::move(a);
+    Task<void>& alias = b;
+    b = std::move(alias);
+    sync_wait(std::move(b));
+    EXPECT_EQ(*out, 42);
+}
+
+// --- pools/async_primitives.hpp: the executor skips null and finished handles ---
+
+TEST(AsyncPrimitivesTest, ExecutorSkipsNullAndFinishedHandles) {
+    Task<int> t = immediate(1);
+    auto h = t.handle();
+    Executor exec;
+    exec.schedule(h);
+    exec.run_until([&] { return h.done(); });
+    ASSERT_TRUE(h.done());
+
+    exec.schedule(std::coroutine_handle<>{});
+    exec.schedule(h);
+    exec.schedule_timer(1.0, std::coroutine_handle<>{});
+    exec.schedule_timer(2.0, h);
+    EXPECT_FALSE(exec.run_until([] { return false; }));  // drains everything, resumes nothing
+}
+
+// --- pools/async_primitives.hpp: waiters suspended or woken with no executor running ---
+
+namespace {
+Task<void> wait_on(AsyncCondition& cond, std::optional<double> deadline) {
+    co_await cond.wait(deadline);
+}
+}  // namespace
+
+TEST(AsyncPrimitivesTest, TimedWaitWithoutExecutorRegistersNoTimer) {
+    ASSERT_EQ(current_executor(), nullptr);
+    AsyncCondition cond;
+    Task<void> t = wait_on(cond, 1.0);
+    t.handle().resume();  // parks on cond; no executor, so no timer
+    EXPECT_FALSE(t.handle().done());
+    cond.notify_one();    // nothing to schedule onto
+    EXPECT_FALSE(t.handle().done());
+}
+
+TEST(AsyncPrimitivesTest, TimedWaiterOutlivesItsExecutor) {
+    AsyncCondition cond;
+    Task<void> notified = wait_on(cond, 1.0);
+    Task<void> dropped = wait_on(cond, 2.0);
+    Executor* prev = current_executor();
+    {
+        Executor exec;
+        current_executor() = &exec;
+        notified.handle().resume();  // parks with a timer on exec
+        dropped.handle().resume();   // parks with a timer on exec
+        current_executor() = prev;
+    }
+    ASSERT_EQ(current_executor(), nullptr);
+    cond.notify_one();  // wakes `notified`: has a timer but no executor to cancel or schedule on
+    EXPECT_FALSE(notified.handle().done());
+    // `dropped` is destroyed at scope end with a pending timer and no executor to cancel it on.
+}
+
+TEST(AsyncPrimitivesTest, NotifyOneWithNoWaitersIsNoop) {
+    AsyncCondition cond;
+    EXPECT_NO_THROW(cond.notify_one());
+}

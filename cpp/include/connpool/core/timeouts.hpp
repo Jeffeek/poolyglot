@@ -38,18 +38,13 @@ public:
     // absolute deadline (nullopt = no deadline / wait forever).
     [[nodiscard]] std::optional<double> compute_deadline(std::optional<double> dflt,
                                                          double now) const {
-        switch (kind_) {
-            case Kind::Unset:
-                if (dflt.has_value()) {
-                    return now + *dflt;
-                }
-                return std::nullopt;
-            case Kind::Infinite:
-                return std::nullopt;
-            case Kind::Of:
-                return now + seconds_;
+        if (kind_ == Kind::Of) {
+            return now + seconds_;
         }
-        return std::nullopt;  // unreachable
+        if (kind_ == Kind::Unset && dflt.has_value()) {
+            return now + *dflt;
+        }
+        return std::nullopt;  // Infinite, or Unset with no default
     }
 
 private:

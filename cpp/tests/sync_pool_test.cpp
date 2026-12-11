@@ -888,3 +888,87 @@ TEST(SyncPoolTest, SyncCloseThrowsNonStdExceptionHitsPanicClosingFallback) {
     pool.discard(a);  // close() throws non-std::exception -> caught + logged, not propagated
     EXPECT_EQ(pool.stats().closed, 1u);
 }
+
+// --- sync pool: the idle duplicate scan's no-match path. Same gating as
+// DuplicateAgainstIdleListRejected, but the racer's create returns a fresh id (2), so the scan
+// walks past the idle id 1 and the racer succeeds. ---
+
+TEST(SyncPoolTest, IdleScanSkipsDifferentId) {
+    auto gate_mu = std::make_shared<std::mutex>();
+    auto gate_cv = std::make_shared<std::condition_variable>();
+    auto allow_create = std::make_shared<bool>(true);
+    auto next_id = std::make_shared<std::uint64_t>(1);
+    auto factory = std::make_shared<FnFactory<Conn>>([gate_mu, gate_cv, allow_create, next_id]() -> Conn {
+        std::unique_lock<std::mutex> lock(*gate_mu);
+        gate_cv->wait(lock, [&] { return *allow_create; });
+        return Conn((*next_id)++);
+    });
+    ConnectionPool<Conn> pool(factory, plain(2), PoolOptions<Conn>{});
+
+    Conn a = pool.acquire(Timeout::unset());  // id 1
+    {
+        std::lock_guard<std::mutex> lock(*gate_mu);
+        *allow_create = false;
+    }
+    std::uint64_t got = 0;
+    std::thread racer([&] {
+        Conn b = pool.acquire(Timeout::unset());  // blocks inside create()
+        got = b.id;
+        pool.release(b);
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    pool.release(a);  // id 1 now idle
+    {
+        std::lock_guard<std::mutex> lock(*gate_mu);
+        *allow_create = true;
+    }
+    gate_cv->notify_all();
+    racer.join();
+
+    EXPECT_EQ(got, 2u);
+    EXPECT_EQ(pool.stats().idle, 2u);
+}
+
+TEST(SyncPoolTest, NonRetryableCreateErrorFailsFast) {
+    Harness h;
+    h.fac->fail_next_creates(10);
+    PoolConfig cfg = plain(2);
+    cfg.retry.max_attempts = 3;
+    cfg.retry.base_delay = 0.0;
+    cfg.retry.retry_on = [](const std::exception&) { return false; };
+    auto pool = h.pool(cfg);
+    EXPECT_THROW(pool.acquire(Timeout::unset()), ConnectionCreateError);
+    EXPECT_EQ(pool.stats().create_failures, 1u);  // no retries despite max_attempts = 3
+}
+
+TEST(SyncPoolTest, LeakDetectionSkipsFreshConnections) {
+    Harness h;
+    auto rec = std::make_shared<Recorder>();
+    PoolConfig cfg = plain(5);
+    cfg.leak_detection_timeout = 10.0;
+    auto pool = h.pool_with(cfg, {rec});
+    Conn old = pool.acquire(Timeout::unset());
+    h.clock->advance(20.0);
+    Conn fresh = pool.acquire(Timeout::unset());  // held 0s: under the threshold
+    pool.run_maintenance();
+    EXPECT_EQ(rec->leaks.load(), 1u);
+    pool.release(old);
+    pool.release(fresh);
+}
+
+TEST(SyncPoolTest, ValidateOnCheckoutKeepsHealthy) {
+    Harness h;
+    PoolConfig cfg = plain(5);
+    cfg.validate_after_idle = 5.0;
+    cfg.max_lifetime = std::nullopt;
+    cfg.max_idle_time = std::nullopt;
+    auto pool = h.pool(cfg);
+    Conn a = pool.acquire(Timeout::unset());
+    pool.release(a);
+    h.clock->advance(10.0);  // idle long enough to trigger validation; validate_ok defaults true
+    Conn b = pool.acquire(Timeout::unset());
+    EXPECT_EQ(b.id, a.id);
+    auto validated = h.fac->validated_ids();
+    EXPECT_NE(std::find(validated.begin(), validated.end(), a.id), validated.end());
+    pool.release(b);
+}

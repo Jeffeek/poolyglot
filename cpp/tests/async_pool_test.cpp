@@ -1328,3 +1328,88 @@ TEST(AsyncPoolTest, AsyncDuplicateAgainstIdleListRejected) {
     EXPECT_TRUE(threw);
     EXPECT_EQ(pool.stats().idle, 1u);
 }
+
+// --- async pool: the idle duplicate scan's no-match path. Same setup as the duplicate test
+// above, but the parked create returns a fresh id (2), so the scan walks past idle id 1. ---
+
+TEST(AsyncPoolTest, AsyncIdleScanSkipsDifferentId) {
+    auto cond = std::make_shared<AsyncCondition>();
+    auto open = std::make_shared<bool>(true);
+    auto next_id = std::make_shared<std::uint64_t>(1);
+    auto factory = std::make_shared<AsyncFnFactory<Conn>>([cond, open, next_id]() -> Task<Conn> {
+        if (!*open) {
+            co_await cond->wait(std::nullopt);
+        }
+        co_return Conn((*next_id)++);
+    });
+    PoolConfig cfg = plain(2);
+    cfg.create_timeout = std::nullopt;
+    AsyncConnectionPool<Conn> pool(factory, cfg, AsyncPoolOptions<Conn>{});
+
+    Conn a = sync_wait(pool.acquire());  // id 1
+    *open = false;
+
+    std::uint64_t got = 0;
+    auto body = [&]() -> Task<void> {
+        Conn b = co_await pool.acquire(Timeout::infinite());
+        got = b.id;
+        co_await pool.release(b);
+    };
+    Task<void> second = body();
+
+    Executor exec;
+    Executor* prev = current_executor();
+    current_executor() = &exec;
+    exec.schedule(second.handle());
+    exec.run_until([&] { return second.handle().done(); });  // parks mid-create on `cond`
+    ASSERT_FALSE(second.handle().done());
+
+    sync_wait(pool.release(a));  // id 1 now idle
+    *open = true;
+    cond->notify_all();
+    exec.run_until([&] { return second.handle().done(); });
+    current_executor() = prev;
+
+    EXPECT_EQ(got, 2u);
+    EXPECT_EQ(pool.stats().idle, 2u);
+}
+
+TEST(AsyncPoolTest, NonRetryableCreateErrorFailsFast) {
+    AsyncHarness h;
+    h.fac->fail_next_creates(10);
+    PoolConfig cfg = plain(2);
+    cfg.retry.max_attempts = 3;
+    cfg.retry.base_delay = 0.0;
+    cfg.retry.retry_on = [](const std::exception&) { return false; };
+    auto p = h.pool(cfg);
+    bool threw = false;
+    sync_wait([&]() -> Task<void> {
+        try {
+            Conn c = co_await p.acquire();
+            (void)c;
+        } catch (const ConnectionCreateError&) {
+            threw = true;
+        }
+        co_return;
+    }());
+    EXPECT_TRUE(threw);
+    EXPECT_EQ(p.stats().create_failures, 1u);  // no retries despite max_attempts = 3
+}
+
+TEST(AsyncPoolTest, LeakDetectionSkipsFreshConnections) {
+    AsyncHarness h;
+    auto rec = std::make_shared<Recorder>();
+    sync_wait([&]() -> Task<void> {
+        PoolConfig cfg = plain(5);
+        cfg.leak_detection_timeout = 10.0;
+        auto p = h.pool_with(cfg, {rec});
+        Conn old = co_await p.acquire();
+        h.clock->advance(20.0);
+        Conn fresh = co_await p.acquire();  // held 0s: under the threshold
+        co_await p.run_maintenance();
+        EXPECT_EQ(rec->leaks.load(), 1u);
+        co_await p.release(old);
+        co_await p.release(fresh);
+        co_return;
+    }());
+}

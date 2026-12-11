@@ -58,7 +58,7 @@ public:
         config.validate();
         inner_ = std::make_shared<Inner>(std::move(factory), std::move(config),
                                          std::move(options));
-        inner_->install_breaker(inner_);
+        inner_->install_breaker();
     }
 
     // The pool's name.
@@ -190,17 +190,15 @@ private:
             return Listeners<T>(std::move(all));
         }
 
-        // Wires up the breaker's state-change callback with a weak reference to self, so the
-        // callback never keeps the pool alive (mirrors Rust's `Arc::downgrade`).
-        void install_breaker(const std::shared_ptr<Inner>& self) {
+        // Wires up the breaker's state-change callback. Capturing `this` is safe: the breaker is
+        // a member of Inner and only Inner's own methods call into it, so the callback can never
+        // outlive Inner (and holds no owning reference that would keep the pool alive).
+        void install_breaker() {
             if (!cfg_.breaker.has_value()) {
                 return;
             }
-            std::weak_ptr<Inner> weak = self;
-            auto cb = [weak](BreakerState old_state, BreakerState new_state) {
-                if (auto p = weak.lock()) {
-                    p->events_.breaker_change(old_state, new_state);
-                }
+            auto cb = [this](BreakerState old_state, BreakerState new_state) {
+                events_.breaker_change(old_state, new_state);
             };
             breaker_.emplace(*cfg_.breaker, clock_, std::move(cb));
         }
@@ -246,19 +244,20 @@ private:
             auto stop = stop_;
             std::thread t([weak, stop, interval] {
                 while (true) {
+                    std::shared_ptr<Inner> inner;
                     {
                         std::unique_lock<std::mutex> lock(stop->mu);
                         stop->cv.wait_for(lock,
                                           std::chrono::duration<double>(interval),
                                           [&] { return stop->flag; });
-                        if (stop->flag) {
-                            return;
+                        if (!stop->flag) {
+                            inner = weak.lock();
                         }
                     }
-                    auto inner = weak.lock();
+                    // Stopped, or the pool was dropped between ticks: one exit for both.
                     if (!inner) {
-                        return;  // coverage-ignore: pool dropped between ticks; under test the thread is deterministically joined before the weak ref expires
-                    }  // coverage-ignore: brace of the unreachable guard above
+                        return;
+                    }
                     inner->run_maintenance_safe();
                 }
             });
@@ -395,8 +394,7 @@ private:
                 if (!left.has_value()) {
                     cond_.wait(lock);
                 } else {
-                    double secs = *left > 0.0 ? *left : 0.0;
-                    cond_.wait_for(lock, std::chrono::duration<double>(secs));
+                    cond_.wait_for(lock, std::chrono::duration<double>(std::max(*left, 0.0)));
                 }
                 state_.waiters -= 1;
             }
@@ -625,19 +623,15 @@ private:
             signal();
         }
 
+        // `key` is always checked out: the only caller is acquire()'s borrow-failure path, which
+        // just took it.
         void destroy_by_key(const T& key, CloseReason reason) {
             std::optional<PooledConnection<T>> pooled;
             {
                 std::lock_guard<std::mutex> lock(state_mu_);
-                auto it = state_.checked_out.find(key);
-                if (it != state_.checked_out.end()) {
-                    pooled = std::move(it->second);
-                    state_.checked_out.erase(it);
-                }
+                pooled.emplace(std::move(state_.checked_out.extract(key).mapped()));
             }
-            if (pooled.has_value()) {
-                destroy_detached(std::move(*pooled), reason);
-            }
+            destroy_detached(std::move(*pooled), reason);
         }
 
         void destroy_detached(PooledConnection<T> pooled, CloseReason reason) {
