@@ -26,7 +26,7 @@ TAG="v${VERSION}"
 # GOTAG (what the module proxy resolves for github.com/Jeffeek/poolyglot/go).
 GOTAG="go/${TAG}"
 
-# Per-language manifests that carry the version (keep in sync with CI's verify steps).
+# Per-language manifests that carry the version (keep in sync with scripts/check-versions.sh).
 PYPROJECT="python/pyproject.toml"
 CSPROJ="csharp/src/ConnPool/ConnPool.csproj"
 POM="java/pom.xml"
@@ -78,16 +78,8 @@ sed -i -E "s/(ConnPool\.version == )\"[^\"]*\"/\1\"${VERSION}\"/" "$SWIFTTEST"
 sed -i -E "s/^#define CONNPOOL_VERSION \".*\"/#define CONNPOOL_VERSION \"${VERSION}\"/" "$CPPVER"
 
 # Guard against a manifest whose line didn't match the expected pattern (silent no-op).
-grep -q "^version = \"${VERSION}\"" "$PYPROJECT" || die "failed to set version in ${PYPROJECT}"
-grep -q "<Version>${VERSION}</Version>" "$CSPROJ" || die "failed to set version in ${CSPROJ}"
-grep -q "<version>${VERSION}</version>" "$POM" || die "failed to set version in ${POM}"
-grep -q "^const Version = \"${VERSION}\"" "$GODOC" || die "failed to set version in ${GODOC}"
-grep -q "\"version\": \"${VERSION}\"" "$NPMPKG" || die "failed to set version in ${NPMPKG}"
-[[ "$(grep -c "\"version\": \"${VERSION}\"" "$NPMLOCK")" -ge 2 ]] || die "failed to set version in ${NPMLOCK}"
-grep -q "^version = \"${VERSION}\"" "$CARGO" || die "failed to set version in ${CARGO}"
-grep -q "^public let version = \"${VERSION}\"" "$SWIFTVER" || die "failed to set version in ${SWIFTVER}"
-grep -q "ConnPool.version == \"${VERSION}\"" "$SWIFTTEST" || die "failed to set version in ${SWIFTTEST}"
-grep -q "^#define CONNPOOL_VERSION \"${VERSION}\"" "$CPPVER" || die "failed to set version in ${CPPVER}"
+# Same script the release pipeline's prepare job runs against the tag.
+bash scripts/check-versions.sh "$VERSION" || die "version bump incomplete (see above)."
 
 # 5. show what's about to happen and confirm before anything leaves this machine.
 git add VERSION "$PYPROJECT" "$CSPROJ" "$POM" "$GODOC" "$NPMPKG" "$NPMLOCK" "$CARGO" "$SWIFTVER" "$SWIFTTEST" "$CPPVER"

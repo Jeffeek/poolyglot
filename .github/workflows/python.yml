@@ -3,16 +3,29 @@ name: python
 on:
   push:
     branches: [main]
-    paths: ["python/**", ".github/workflows/python.yml"]
+    paths: ["python/**", ".github/workflows/python.yml", ".github/actions/codecov/**"]
   pull_request:
-    paths: ["python/**", ".github/workflows/python.yml"]
+    paths: ["python/**", ".github/workflows/python.yml", ".github/actions/codecov/**"]
+  # release.yml runs this before publishing (skip-coverage: true).
+  workflow_call:
+    inputs:
+      skip-coverage:
+        type: boolean
+        default: false
+    secrets:
+      STEP_SECURITY_API_KEY:
+        required: false
+      CODECOV_TOKEN:
+        required: false
 
 permissions:
   contents: read
 
 # A newer commit on the same ref cancels in-flight runs (PRs only; never cancel a main run).
+# Literal prefix: under workflow_call, github.workflow is the caller's name, so all eight
+# language workflows would share one group and cancel each other's pending runs.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: python-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
@@ -26,14 +39,19 @@ jobs:
       fail-fast: false
       matrix:
         python-version: ["3.11", "3.12", "3.13", "3.14"]
+        include:
+          - python-version: "3.12"
+            gate: true  # the one leg that owns the Codecov upload (every leg runs the 100% gate)
     steps:
-      - name: Harden the runner
+      - &harden
+        name: Harden the runner
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           use-policy-store: true
           api-key: ${{ secrets.STEP_SECURITY_API_KEY }}
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -58,28 +76,22 @@ jobs:
       # Upload coverage once (all versions are identical at 100%); flag=python keeps it
       # separate from the C# flag on Codecov.
       - name: Coverage XML
-        if: matrix.python-version == '3.12'
+        if: matrix.gate && !inputs.skip-coverage
         run: coverage xml
       - name: Upload coverage to Codecov
-        if: matrix.python-version == '3.12'
-        uses: step-security/codecov-action@367bf7e789f1b8e452a759be81c791de8d69b2f6 # v7.1.1
+        if: matrix.gate && !inputs.skip-coverage
+        uses: ./.github/actions/codecov
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: python/coverage.xml
-          flags: python
-          name: python
-          fail_ci_if_error: false
+          flag: python
 
   lint:
     runs-on: ubuntu-26.04
     steps:
-      - name: Harden the runner
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
-        with:
-          use-policy-store: true
-          api-key: ${{ secrets.STEP_SECURITY_API_KEY }}
+      - *harden
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *checkout
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:

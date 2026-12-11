@@ -31,13 +31,15 @@ jobs:
     outputs:
       languages: ${{ steps.langs.outputs.languages }}
     steps:
-      - name: Harden the runner
+      - &harden
+        name: Harden the runner
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           use-policy-store: true
           api-key: ${{ secrets.STEP_SECURITY_API_KEY }}
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Detect changed language folders (PRs only)
         id: filter
@@ -55,7 +57,7 @@ jobs:
             go: ['go/**']
             rust: ['rust/**']
             swift: ['swift/**']
-            c-cpp: ['cpp/**']
+            c-cpp: ['cpp/**', '.github/actions/setup-clang/**']
             all: ['.github/workflows/codeql.yml']
 
       - name: Compute language matrix
@@ -80,8 +82,9 @@ jobs:
     # Swift's CodeQL extractor only runs on macOS, and needs an x86_64 runner — the macos-14+
     # default labels migrated to arm64, which the extractor rejects ("macos-...-arm64 not
     # supported"). macos-15-intel is the current Intel runner (macos-13 was retired).
-    # Everything else stays on cheap Linux runners.
-    runs-on: ${{ matrix.language == 'swift' && 'macos-15-intel' || 'ubuntu-26.04' }}
+    # Everything else stays on cheap Linux runners; c-cpp on 24.04, where the pinned clang-19
+    # (setup-clang) is packaged, so it analyzes the same compiler the C++ CI builds with.
+    runs-on: ${{ matrix.language == 'swift' && 'macos-15-intel' || matrix.language == 'c-cpp' && 'ubuntu-24.04' || 'ubuntu-26.04' }}
     timeout-minutes: 120
     permissions:
       contents: read
@@ -92,13 +95,9 @@ jobs:
       matrix:
         language: ${{ fromJSON(needs.changes.outputs.languages) }}
     steps:
-      - name: Harden the runner
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
-        with:
-          use-policy-store: true
-          api-key: ${{ secrets.STEP_SECURITY_API_KEY }}
+      - *harden
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *checkout
 
       # --- per-language toolchain (only the compiled languages need one to build) ---
       - name: Set up .NET
@@ -106,8 +105,8 @@ jobs:
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: |
-            8.0.x
             10.0.x
+            11.0.x
 
       - name: Set up JDK 17
         if: matrix.language == 'java-kotlin'
@@ -123,6 +122,10 @@ jobs:
         with:
           go-version: stable # CodeQL just needs a working toolchain; go.mod pins the language level
 
+      - name: Set up Clang
+        if: matrix.language == 'c-cpp'
+        uses: ./.github/actions/setup-clang
+
       # --- CodeQL: deeper security suite + skip tests/examples/build output noise ---
       # build-mode is derived from the language: the compiled languages build manually below.
       - name: Initialize CodeQL
@@ -135,11 +138,36 @@ jobs:
           # the compiled languages analyze whatever their build compiles.
           config: |
             paths-ignore:
-              - '**/test/**'
-              - '**/tests/**'
-              - '**/examples/**'
-              - '**/dist/**'
-              - '**/*.test.ts'
+              - '**/cpp/build/**'
+              - '**/cpp/tests/**'
+              - '**/cpp/examples/**'
+              - '**/cpp/fuzz/**'
+              - '**/csharp/build/**'
+              - '**/csharp/tests/**'
+              - '**/csharp/TestResults/**'
+              - '**/csharp/fuzz/**'
+              - '**/go/*_test.go'
+              - '**/go/examples/**'
+              - '**/java/examples/**'
+              - '**/java/fuzz/**'
+              - '**/java/target/**'
+              - '**/python/dist/**'
+              - '**/python/examples/**'
+              - '**/python/fuzz/**'
+              - '**/python/tests/**'
+              - '**/rust/examples/**'
+              - '**/rust/fuzz/**'
+              - '**/rust/target/**'
+              - '**/swift/.build/**'
+              - '**/swift/Examples/**'
+              - '**/swift/fuzz/**'
+              - '**/swift/Tests/**'
+              - '**/typescript/dist/**'
+              - '**/typescript/coverage/**'
+              - '**/typescript/examples/**'
+              - '**/typescript/fuzz/**'
+              - '**/typescript/node_modules/**'
+              - '**/typescript/test/**'
 
       # --- manual builds for the compiled languages (build-mode: manual) ---
       - name: Build (csharp)
@@ -172,9 +200,7 @@ jobs:
       - name: Build (c-cpp)
         if: matrix.language == 'c-cpp'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang cmake ninja-build
-          cmake -S . -B build -DCMAKE_CXX_COMPILER=clang++ -DCONNPOOL_BUILD_TESTS=ON
+          cmake -S . -B build -DCMAKE_CXX_COMPILER="$CXX" -DCONNPOOL_BUILD_TESTS=ON
           cmake --build build -j"$(nproc)"
         working-directory: cpp
 
@@ -194,11 +220,7 @@ jobs:
     if: always()
     runs-on: ubuntu-26.04
     steps:
-      - name: Harden the runner
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
-        with:
-          use-policy-store: true
-          api-key: ${{ secrets.STEP_SECURITY_API_KEY }}
+      - *harden
 
       - name: Require successful (or skipped) analysis
         env:

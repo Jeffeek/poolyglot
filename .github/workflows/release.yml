@@ -1,11 +1,13 @@
 name: release
 
-# Fires when release.sh pushes a v<version> tag. One job per language:
-# build -> test -> verify -> publish, then a final github-release job attaches every
-# language's built artifacts to the GitHub Release. The version comes from the tag,
-# checked against the root VERSION file. To add a language, copy the python job, swap
-# the working-directory and the build/test/publish steps for that toolchain, and add its
-# dist to the github-release job via actions/upload-artifact.
+# Fires when release.sh pushes a v<version> tag. A prepare job checks the tag against VERSION
+# and every manifest (scripts/check-versions.sh) once; then, per language, a ci-<lang> job runs
+# that language's own CI workflow (the same gates PRs run, minus the Codecov upload) and a
+# publish job builds -> verifies -> publishes. A final github-release job attaches every
+# language's built artifacts to the GitHub Release. To add a language: give its CI workflow a
+# `workflow_call` trigger, add a ci-<lang> job (and to every publish job's needs), copy the
+# python job (same needs + the VERSION env) with that toolchain's build/publish steps, add its manifest to
+# check-versions.sh, and add its dist to the github-release job via actions/upload-artifact.
 on:
   push:
     tags: ["v*"]
@@ -14,8 +16,87 @@ permissions:
   contents: read
 
 jobs:
-  python:
+  # The tag is the source of truth: it must agree with VERSION and every manifest (release.sh
+  # sets them; same script). Every language job needs this and reads the version from it.
+  prepare:
     runs-on: ubuntu-26.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - &harden
+        name: Harden the runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          use-policy-store: true
+          api-key: ${{ secrets.STEP_SECURITY_API_KEY }}
+
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check tag matches VERSION + every manifest
+        id: v
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          bash scripts/check-versions.sh "$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+  # Each language's own CI workflow, run against the tagged commit before anything publishes,
+  # so a release ships only code that passed the exact gates PRs run. Codecov is skipped.
+  # Every publish job needs ALL ci-* jobs: registry uploads are irreversible, so one red
+  # language must stop every language (all-or-nothing), not leave a half-published version.
+  ci-python:
+    needs: prepare
+    uses: ./.github/workflows/python.yml
+    with: { skip-coverage: true }
+    secrets:
+      STEP_SECURITY_API_KEY: ${{ secrets.STEP_SECURITY_API_KEY }}
+  ci-dotnet:
+    needs: prepare
+    uses: ./.github/workflows/dotnet.yml
+    with: { skip-coverage: true }
+    secrets:
+      STEP_SECURITY_API_KEY: ${{ secrets.STEP_SECURITY_API_KEY }}
+  ci-java:
+    needs: prepare
+    uses: ./.github/workflows/java.yml
+    with: { skip-coverage: true }
+    secrets:
+      STEP_SECURITY_API_KEY: ${{ secrets.STEP_SECURITY_API_KEY }}
+  ci-go:
+    needs: prepare
+    uses: ./.github/workflows/go.yml
+    with: { skip-coverage: true }
+    secrets:
+      STEP_SECURITY_API_KEY: ${{ secrets.STEP_SECURITY_API_KEY }}
+  ci-typescript:
+    needs: prepare
+    uses: ./.github/workflows/typescript.yml
+    with: { skip-coverage: true }
+    secrets:
+      STEP_SECURITY_API_KEY: ${{ secrets.STEP_SECURITY_API_KEY }}
+  ci-rust:
+    needs: prepare
+    uses: ./.github/workflows/rust.yml
+    with: { skip-coverage: true }
+    secrets:
+      STEP_SECURITY_API_KEY: ${{ secrets.STEP_SECURITY_API_KEY }}
+  ci-swift:
+    needs: prepare
+    uses: ./.github/workflows/swift.yml
+    with: { skip-coverage: true }
+    secrets:
+      STEP_SECURITY_API_KEY: ${{ secrets.STEP_SECURITY_API_KEY }}
+  ci-cpp:
+    needs: prepare
+    uses: ./.github/workflows/cpp.yml
+    with: { skip-coverage: true }
+    secrets:
+      STEP_SECURITY_API_KEY: ${{ secrets.STEP_SECURITY_API_KEY }}
+
+  python:
+    needs: [prepare, ci-python, ci-dotnet, ci-java, ci-go, ci-typescript, ci-rust, ci-swift, ci-cpp]
+    runs-on: ubuntu-26.04
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
     environment:
       name: pypi
       url: https://pypi.org/p/connpool
@@ -25,45 +106,17 @@ jobs:
       run:
         working-directory: python
     steps:
-      - name: Harden the runner
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
-        with:
-          use-policy-store: true
-          api-key: ${{ secrets.STEP_SECURITY_API_KEY }}
+      - *harden
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *checkout
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
-      # The tag is the source of truth; it must agree with the committed VERSION.
-      - name: Check tag matches VERSION
-        working-directory: .
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          FILE="$(cat VERSION)"
-          [ "$VERSION" = "$FILE" ] || { echo "tag ${GITHUB_REF_NAME} != VERSION ${FILE}"; exit 1; }
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Install build tools (hash-pinned)
+        run: pip install --require-hashes -r requirements-release.txt
 
-      - name: Install (hash-pinned dev + build tools, then editable package)
-        run: |
-          pip install --require-hashes -r requirements-dev.txt
-          pip install --require-hashes -r requirements-release.txt
-          pip install -e . --no-deps
-
-      # --- test ---
-      - name: Tests + coverage gate (fail_under=100 in pyproject)
-        run: |
-          coverage run -m unittest discover -s tests -t .
-          coverage report
-      - name: Type check
-        run: mypy
-
-      # --- verify the committed version matches the tag (release.sh sets it), then build ---
-      - name: Check pyproject version matches tag
-        run: |
-          PV="$(sed -nE 's/^version = "(.*)"/\1/p' pyproject.toml | head -1)"
-          [ "$PV" = "$VERSION" ] || { echo "pyproject version ${PV} != tag ${VERSION} (run release.sh)"; exit 1; }
+      # --- build (version checked by prepare; tests ran in ci-python) ---
       - name: Build sdist + wheel
         run: python -m build
 
@@ -103,7 +156,10 @@ jobs:
   # C# / .NET: build -> test -> pack -> verify -> publish to NuGet (with a GitHub Packages dry run).
   # This is the template for any other language: swap working-directory and the toolchain steps.
   dotnet:
+    needs: [prepare, ci-python, ci-dotnet, ci-java, ci-go, ci-typescript, ci-rust, ci-swift, ci-cpp]
     runs-on: ubuntu-26.04
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
     environment:
       name: nuget
       url: https://www.nuget.org/packages/ConnPool
@@ -115,42 +171,15 @@ jobs:
       run:
         working-directory: csharp
     steps:
-      - name: Harden the runner
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
-        with:
-          use-policy-store: true
-          api-key: ${{ secrets.STEP_SECURITY_API_KEY }}
+      - *harden
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *checkout
       - name: Set up .NET
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          dotnet-version: |
-            10.0.x
-            11.0.x
+          global-json-file: csharp/global.json   # pack only needs the pinned SDK
 
-      # The tag is the source of truth; it must agree with the committed VERSION.
-      - name: Check tag matches VERSION
-        working-directory: .
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          FILE="$(cat VERSION)"
-          [ "$VERSION" = "$FILE" ] || { echo "tag ${GITHUB_REF_NAME} != VERSION ${FILE}"; exit 1; }
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-
-      # --- verify the committed version matches the tag (release.sh sets it) ---
-      - name: Check ConnPool.csproj version matches tag
-        run: |
-          CV="$(grep -oE '<Version>[^<]+</Version>' src/ConnPool/ConnPool.csproj | sed -E 's|</?Version>||g')"
-          [ "$CV" = "$VERSION" ] || { echo "csproj version ${CV} != tag ${VERSION} (run release.sh)"; exit 1; }
-
-      # --- build + test ---
-      - name: Build (library, netstandard2.1)
-        run: dotnet build src/ConnPool/ConnPool.csproj -c Release
-      - name: Tests + coverage gate (100% line)
-        run: bash run_tests.sh
-
-      # --- pack (version comes from the verified csproj) ---
+      # --- pack (version checked in prepare; tests ran in ci-dotnet) ---
       - name: Pack (nupkg + snupkg)
         run: dotnet pack src/ConnPool/ConnPool.csproj -c Release -o dist
 
@@ -198,7 +227,10 @@ jobs:
   # to Maven Central via the Central Portal (with a GitHub Packages dry run). Cloned from the dotnet
   # job. Maven Central has no OIDC/trusted-publishing yet, so this uses a Portal user token.
   java:
+    needs: [prepare, ci-python, ci-dotnet, ci-java, ci-go, ci-typescript, ci-rust, ci-swift, ci-cpp]
     runs-on: ubuntu-26.04
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
     environment:
       name: maven
       url: https://central.sonatype.com/artifact/io.github.jeffeek/connpool
@@ -209,38 +241,15 @@ jobs:
       run:
         working-directory: java
     steps:
-      - name: Harden the runner
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
-        with:
-          use-policy-store: true
-          api-key: ${{ secrets.STEP_SECURITY_API_KEY }}
+      - *harden
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *checkout
       - name: Set up JDK 17
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "17"
           cache: maven
-
-      # The tag is the source of truth; it must agree with the committed VERSION.
-      - name: Check tag matches VERSION
-        working-directory: .
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          FILE="$(cat VERSION)"
-          [ "$VERSION" = "$FILE" ] || { echo "tag ${GITHUB_REF_NAME} != VERSION ${FILE}"; exit 1; }
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-
-      # --- verify the committed version matches the tag (release.sh sets it) ---
-      - name: Check pom.xml version matches tag
-        run: |
-          PV="$(mvn -q -N help:evaluate -Dexpression=project.version -DforceStdout)"
-          [ "$PV" = "$VERSION" ] || { echo "pom version ${PV} != tag ${VERSION} (run release.sh)"; exit 1; }
-
-      # --- build + test ---
-      - name: Tests + coverage gate (100% line & branch)
-        run: bash run_tests.sh
 
       # --- settings.xml with both publishing servers + import the signing key ---
       - name: Configure Maven servers + GPG
@@ -301,9 +310,12 @@ jobs:
   # Go / modules: build -> test -> verify. Go has NO registry upload and NO trusted publishing:
   # a module is "published" purely by its git tag (release.sh pushes go/v<version>, the version
   # tag the module proxy resolves for github.com/Jeffeek/poolyglot/go). This job verifies the tag
-  # matches the committed version, builds, tests, and archives the module source for the Release.
+  # matches the committed version (in prepare) and archives the module source; tests ran in ci-go.
   go:
+    needs: [prepare, ci-python, ci-dotnet, ci-java, ci-go, ci-typescript, ci-rust, ci-swift, ci-cpp]
     runs-on: ubuntu-26.04
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
     environment:
       name: go
       url: https://pkg.go.dev/github.com/Jeffeek/poolyglot/go
@@ -313,38 +325,9 @@ jobs:
       run:
         working-directory: go
     steps:
-      - name: Harden the runner
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
-        with:
-          use-policy-store: true
-          api-key: ${{ secrets.STEP_SECURITY_API_KEY }}
+      - *harden
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: "1.21"
-
-      # The tag is the source of truth; it must agree with the committed VERSION.
-      - name: Check tag matches VERSION
-        working-directory: .
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          FILE="$(cat VERSION)"
-          [ "$VERSION" = "$FILE" ] || { echo "tag ${GITHUB_REF_NAME} != VERSION ${FILE}"; exit 1; }
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-
-      # --- verify the committed version constant matches the tag (release.sh sets it) ---
-      - name: Check doc.go Version matches tag
-        run: |
-          GV="$(sed -nE 's/^const Version = "(.*)"/\1/p' doc.go | head -1)"
-          [ "$GV" = "$VERSION" ] || { echo "go Version ${GV} != tag ${VERSION} (run release.sh)"; exit 1; }
-
-      # --- build + test ---
-      - name: Build (library)
-        run: go build ./...
-      - name: Tests + coverage gate (100% statements)
-        run: bash run_tests.sh
+      - *checkout
 
       # --- archive the module source (the module itself is published by the go/v<version> git tag) ---
       - name: Archive module source
@@ -362,7 +345,10 @@ jobs:
   # with a `npm publish --dry-run` pre-flight. Cloned from the dotnet job. npm trusted publishing needs
   # npm >= 11.5.1 and `id-token: write`; no stored npm token.
   typescript:
+    needs: [prepare, ci-python, ci-dotnet, ci-java, ci-go, ci-typescript, ci-rust, ci-swift, ci-cpp]
     runs-on: ubuntu-26.04
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
     environment:
       name: npm
       url: https://www.npmjs.com/package/@jeffeek/connpool
@@ -373,13 +359,9 @@ jobs:
       run:
         working-directory: typescript
     steps:
-      - name: Harden the runner
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
-        with:
-          use-policy-store: true
-          api-key: ${{ secrets.STEP_SECURITY_API_KEY }}
+      - *harden
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *checkout
       # Node 24 (LTS) bundles npm >= 11.5.1, which npm trusted publishing (OIDC) requires —
       # so no `npm install -g npm@latest` bootstrap (an unpinnable, moving dependency) is needed.
       - name: Set up Node
@@ -388,30 +370,11 @@ jobs:
           node-version: "24"
           registry-url: "https://registry.npmjs.org"
 
-      # The tag is the source of truth; it must agree with the committed VERSION.
-      - name: Check tag matches VERSION
-        working-directory: .
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          FILE="$(cat VERSION)"
-          [ "$VERSION" = "$FILE" ] || { echo "tag ${GITHUB_REF_NAME} != VERSION ${FILE}"; exit 1; }
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-
-      # --- verify the committed version matches the tag (release.sh sets it) ---
-      - name: Check package.json version matches tag
-        run: |
-          PV="$(node -p "require('./package.json').version")"
-          [ "$PV" = "$VERSION" ] || { echo "package.json version ${PV} != tag ${VERSION} (run release.sh)"; exit 1; }
-
-      # --- install + build + test ---
+      # --- install + build (tests ran in ci-typescript) ---
       - name: Install dependencies
         run: npm ci
       - name: Build (library, ESM + types)
         run: npm run build
-      - name: Type check
-        run: npm run typecheck
-      - name: Tests + coverage gate (100% line + branch)
-        run: bash run_tests.sh
 
       # --- pack (version comes from the verified package.json) ---
       - name: Pack (tarball)
@@ -443,7 +406,10 @@ jobs:
   # crates.io trusted publishing needs `id-token: write` and a trusted-publisher policy on
   # crates.io; no stored CARGO_REGISTRY_TOKEN.
   rust:
+    needs: [prepare, ci-python, ci-dotnet, ci-java, ci-go, ci-typescript, ci-rust, ci-swift, ci-cpp]
     runs-on: ubuntu-26.04
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
     environment:
       name: crates
       url: https://crates.io/crates/connpool-rs
@@ -454,45 +420,15 @@ jobs:
       run:
         working-directory: rust
     steps:
-      - name: Harden the runner
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
-        with:
-          use-policy-store: true
-          api-key: ${{ secrets.STEP_SECURITY_API_KEY }}
+      - *harden
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *checkout
       - name: Set up Rust
         uses: step-security/dtolnay-rust-toolchain@8dd607977d06adf4ed49b190381e74c17a9dd25f # v1.0.0
         with:
           toolchain: "1.85.0"
-          components: llvm-tools-preview
 
-      # The tag is the source of truth; it must agree with the committed VERSION.
-      - name: Check tag matches VERSION
-        working-directory: .
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          FILE="$(cat VERSION)"
-          [ "$VERSION" = "$FILE" ] || { echo "tag ${GITHUB_REF_NAME} != VERSION ${FILE}"; exit 1; }
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-
-      # --- verify the committed manifest version matches the tag (release.sh sets it) ---
-      - name: Check Cargo.toml version matches tag
-        run: |
-          CV="$(sed -nE 's/^version = "(.*)"/\1/p' Cargo.toml | head -1)"
-          [ "$CV" = "$VERSION" ] || { echo "Cargo.toml version ${CV} != tag ${VERSION} (run release.sh)"; exit 1; }
-
-      # --- build + test ---
-      - name: Build (blocking + async)
-        run: cargo build --all-features
-      - name: Install cargo-llvm-cov
-        uses: step-security/taiki-e-install-action@2918670274e9ac3f5d8d56832c877ff0aaf089e4 # v2.90.11
-        with:
-          tool: cargo-llvm-cov
-      - name: Tests + coverage gate
-        run: bash run_tests.sh
-
-      # --- package (version comes from the verified Cargo.toml) ---
+      # --- package (compiles the crate; version checked in prepare, tests ran in ci-rust) ---
       - name: Package (.crate)
         run: cargo package --all-features
 
@@ -525,11 +461,13 @@ jobs:
 
   # Swift / SwiftPM: like Go, there is no package registry and no trusted publishing — a SwiftPM
   # package is "published" purely by its v<version> git tag. So this job only verifies the version
-  # constant, builds, runs the 100% test gate, and archives the module source for the GitHub Release.
+  # constant (in prepare) and archives the module source for the GitHub Release; tests ran in
+  # ci-swift. No Swift toolchain here, so no 24.04 pin is needed.
   swift:
-    # Pinned to 24.04: the ubuntu2404 Swift toolchain SwiftyLab installs links libxml2.so.2, which
-    # ubuntu-latest (now 26.04) no longer ships.
-    runs-on: ubuntu-24.04
+    needs: [prepare, ci-python, ci-dotnet, ci-java, ci-go, ci-typescript, ci-rust, ci-swift, ci-cpp]
+    runs-on: ubuntu-26.04
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
     environment:
       name: swift
       url: https://github.com/Jeffeek/poolyglot
@@ -539,40 +477,9 @@ jobs:
       run:
         working-directory: swift
     steps:
-      - name: Harden the runner
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
-        with:
-          use-policy-store: true
-          api-key: ${{ secrets.STEP_SECURITY_API_KEY }}
+      - *harden
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Set up Swift
-        uses: SwiftyLab/setup-swift@d60245579ea3836a3f2fa65ebbe1e8891d577c76 # v1.10.0
-        with:
-          # Exact patch: the 100% coverage gate (run_tests.sh) is only deterministic against one
-          # llvm-cov line mapping, matching the swift.yml gate leg.
-          swift-version: "6.0.3"
-
-      # The tag is the source of truth; it must agree with the committed VERSION.
-      - name: Check tag matches VERSION
-        working-directory: .
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          FILE="$(cat VERSION)"
-          [ "$VERSION" = "$FILE" ] || { echo "tag ${GITHUB_REF_NAME} != VERSION ${FILE}"; exit 1; }
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-
-      # --- verify the committed version constant matches the tag (release.sh sets it) ---
-      - name: Check Version.swift matches tag
-        run: |
-          SV="$(sed -nE 's/^public let version = "(.*)"/\1/p' Sources/ConnPool/Version.swift | head -1)"
-          [ "$SV" = "$VERSION" ] || { echo "swift version ${SV} != tag ${VERSION} (run release.sh)"; exit 1; }
-
-      # --- build + test ---
-      - name: Build (library)
-        run: swift build
-      - name: Tests + coverage gate (100% lines)
-        run: bash run_tests.sh
+      - *checkout
 
       # --- archive the module source (the package is published by the v<version> git tag) ---
       - name: Archive module source
@@ -588,9 +495,12 @@ jobs:
 
   cpp:
     # Like Go/Swift, C++ has no package registry here — the module is "published" by the git tag
-    # and the source archive attached to the GitHub Release. This job verifies + builds + runs the
-    # 100% gate + archives the module source.
-    runs-on: ubuntu-24.04
+    # and the source archive attached to the GitHub Release. Tests ran in ci-cpp; this job only
+    # archives the module source.
+    needs: [prepare, ci-python, ci-dotnet, ci-java, ci-go, ci-typescript, ci-rust, ci-swift, ci-cpp]
+    runs-on: ubuntu-26.04
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
     environment:
       name: cpp
       url: https://github.com/Jeffeek/poolyglot
@@ -600,45 +510,9 @@ jobs:
       run:
         working-directory: cpp
     steps:
-      - name: Harden the runner
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
-        with:
-          use-policy-store: true
-          api-key: ${{ secrets.STEP_SECURITY_API_KEY }}
+      - *harden
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Install Clang 19 + LLVM coverage tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang-19 llvm-19 libclang-rt-19-dev cmake ninja-build
-          echo "CXX=clang++-19" >> "$GITHUB_ENV"
-          for t in llvm-cov llvm-profdata; do
-            sudo ln -sf "/usr/bin/${t}-19" "/usr/local/bin/${t}"
-          done
-
-      # The tag is the source of truth; it must agree with the committed VERSION.
-      - name: Check tag matches VERSION
-        working-directory: .
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          FILE="$(cat VERSION)"
-          [ "$VERSION" = "$FILE" ] || { echo "tag ${GITHUB_REF_NAME} != VERSION ${FILE}"; exit 1; }
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-
-      # --- verify the committed version macro matches the tag (release.sh sets it) ---
-      - name: Check CONNPOOL_VERSION matches tag
-        run: |
-          CV="$(sed -nE 's/^#define CONNPOOL_VERSION "(.*)"/\1/p' include/connpool/connpool.hpp | head -1)"
-          [ "$CV" = "$VERSION" ] || { echo "cpp version ${CV} != tag ${VERSION} (run release.sh)"; exit 1; }
-
-      # --- build + test ---
-      - name: Build (library)
-        run: |
-          cmake -S . -B build -DCMAKE_CXX_COMPILER="$CXX" -DCONNPOOL_BUILD_TESTS=ON
-          cmake --build build -j"$(nproc)"
-      - name: Tests + coverage gate (100% lines)
-        run: bash run_tests.sh
+      - *checkout
 
       # --- archive the module source (the library is published by the v<version> git tag) ---
       - name: Archive module source
@@ -661,11 +535,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Harden the runner
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
-        with:
-          use-policy-store: true
-          api-key: ${{ secrets.STEP_SECURITY_API_KEY }}
+      - *harden
 
       - name: Download all build artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

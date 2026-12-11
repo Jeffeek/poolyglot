@@ -1,0 +1,37 @@
+name: Set up Clang
+description: >
+  Install a pinned Clang/LLVM toolchain from apt (plus cmake + ninja), export CXX, and expose the
+  requested LLVM tools under their unversioned names. One place for the Clang pin across cpp.yml,
+  codeql.yml, fuzz-cpp.yml, fuzz-python.yml and fuzz-csharp.yml. The default major is packaged
+  on ubuntu-24.04 only, so every caller runs there.
+inputs:
+  version:
+    description: Clang/LLVM major version.
+    default: "19"
+  tools:
+    description: >
+      Space-separated tools to symlink without the -<version> suffix
+      (e.g. "llvm-cov llvm-profdata clang-tidy clang-format"). clang-tidy/clang-format
+      also pull in their apt package.
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Install Clang ${{ inputs.version }}
+      shell: bash
+      env:
+        V: ${{ inputs.version }}
+        TOOLS: ${{ inputs.tools }}
+      run: |
+        set -euo pipefail
+        # libclang-rt: sanitizer/libFuzzer + profile runtimes (fuzz + coverage builds need it).
+        pkgs=("clang-$V" "llvm-$V" "libclang-rt-$V-dev" cmake ninja-build)
+        for t in $TOOLS; do
+          case "$t" in clang-tidy|clang-format) pkgs+=("$t-$V") ;; esac
+        done
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends "${pkgs[@]}"
+        for t in $TOOLS; do
+          sudo ln -sf "/usr/bin/${t}-${V}" "/usr/local/bin/${t}"
+        done
+        echo "CXX=clang++-$V" >> "$GITHUB_ENV"

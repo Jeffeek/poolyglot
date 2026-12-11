@@ -3,16 +3,29 @@ name: typescript
 on:
   push:
     branches: [main]
-    paths: ["typescript/**", ".github/workflows/typescript.yml"]
+    paths: ["typescript/**", ".github/workflows/typescript.yml", ".github/actions/codecov/**"]
   pull_request:
-    paths: ["typescript/**", ".github/workflows/typescript.yml"]
+    paths: ["typescript/**", ".github/workflows/typescript.yml", ".github/actions/codecov/**"]
+  # release.yml runs this before publishing (skip-coverage: true).
+  workflow_call:
+    inputs:
+      skip-coverage:
+        type: boolean
+        default: false
+    secrets:
+      STEP_SECURITY_API_KEY:
+        required: false
+      CODECOV_TOKEN:
+        required: false
 
 permissions:
   contents: read
 
 # A newer commit on the same ref cancels in-flight runs (PRs only; never cancel a main run).
+# Literal prefix: under workflow_call, github.workflow is the caller's name, so all eight
+# language workflows would share one group and cancel each other's pending runs.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: typescript-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
@@ -26,14 +39,19 @@ jobs:
       fail-fast: false
       matrix:
         node-version: ["22", "24", "26"]
+        include:
+          - node-version: "22"
+            gate: true  # the one leg that owns the Codecov upload (every leg runs the 100% gate)
     steps:
-      - name: Harden the runner
+      - &harden
+        name: Harden the runner
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           use-policy-store: true
           api-key: ${{ secrets.STEP_SECURITY_API_KEY }}
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Node ${{ matrix.node-version }}
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -56,25 +74,19 @@ jobs:
 
       # run_tests.sh writes coverage/lcov.info; flag=typescript keeps it separate from the others.
       - name: Upload coverage to Codecov
-        if: matrix.node-version == '22'
-        uses: step-security/codecov-action@367bf7e789f1b8e452a759be81c791de8d69b2f6 # v7.1.1
+        if: matrix.gate && !inputs.skip-coverage
+        uses: ./.github/actions/codecov
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: typescript/coverage/lcov.info
-          flags: typescript
-          name: typescript
-          fail_ci_if_error: false
+          flag: typescript
 
   lint:
     runs-on: ubuntu-26.04
     steps:
-      - name: Harden the runner
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
-        with:
-          use-policy-store: true
-          api-key: ${{ secrets.STEP_SECURITY_API_KEY }}
+      - *harden
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *checkout
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

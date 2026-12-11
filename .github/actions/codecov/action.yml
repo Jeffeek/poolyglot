@@ -1,0 +1,32 @@
+name: Upload coverage to Codecov
+description: >
+  The one pinned Codecov upload every language workflow uses. Never fails CI; the flag doubles
+  as the upload name. Composite actions can't read secrets, so the caller passes the token.
+
+inputs:
+  token:
+    description: CODECOV_TOKEN
+    required: true
+  flag:
+    description: Per-language Codecov flag (also used as the upload name)
+    required: true
+  files:
+    description: Coverage report file(s), repo-relative
+    required: false
+    default: ""
+  directory:
+    description: Directory to search for coverage reports, repo-relative
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - uses: step-security/codecov-action@367bf7e789f1b8e452a759be81c791de8d69b2f6 # v7.1.1
+      with:
+        token: ${{ inputs.token }}
+        files: ${{ inputs.files }}
+        directory: ${{ inputs.directory }}
+        flags: ${{ inputs.flag }}
+        name: ${{ inputs.flag }}
+        fail_ci_if_error: false
