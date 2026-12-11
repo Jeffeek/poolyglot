@@ -63,7 +63,7 @@ public:
         config.validate();
         inner_ = std::make_shared<Inner>(std::move(factory), std::move(config),
                                          std::move(options));
-        inner_->install_breaker(inner_);
+        inner_->install_breaker();
     }
 
     [[nodiscard]] const std::string& name() const { return inner_->name_; }
@@ -142,15 +142,14 @@ private:
             return Listeners<T>(std::move(all));
         }
 
-        void install_breaker(const std::shared_ptr<Inner>& self) {
+        // Capturing `this` is safe: the breaker is a member of Inner and only Inner's own methods
+        // call into it, so the callback can never outlive Inner.
+        void install_breaker() {
             if (!cfg_.breaker.has_value()) {
                 return;
             }
-            std::weak_ptr<Inner> weak = self;
-            auto cb = [weak](BreakerState old_state, BreakerState new_state) {
-                if (auto p = weak.lock()) {
-                    p->events_.breaker_change(old_state, new_state);
-                }
+            auto cb = [this](BreakerState old_state, BreakerState new_state) {
+                events_.breaker_change(old_state, new_state);
             };
             breaker_.emplace(*cfg_.breaker, clock_, std::move(cb));
         }
@@ -259,12 +258,10 @@ private:
                     return;
                 }
                 std::lock_guard<std::mutex> lock(inner->state_mu_);
-                auto it = inner->state_.checked_out.find(key);
-                if (it == inner->state_.checked_out.end()) {
-                    return;  // coverage-ignore: a borrowed conn stays in checked_out until its guard commits, so an armed guard always finds it (the Rust twin asserts via .expect)
-                }  // coverage-ignore: brace of the unreachable guard above
-                PooledConnection<T> p = std::move(it->second);
-                inner->state_.checked_out.erase(it);
+                // A borrowed conn stays in checked_out until its guard commits, so an armed guard
+                // always finds it; .at() throwing here (-> std::terminate) mirrors the Rust .expect.
+                PooledConnection<T> p = std::move(inner->state_.checked_out.at(key));
+                inner->state_.checked_out.erase(key);
                 if (inner->state_.closed) {
                     inner->state_.size -= 1;
                 } else {
@@ -278,15 +275,12 @@ private:
         // Decrements the waiter count when the acquire Task resumes or is destroyed while blocked.
         struct WaiterGuard {
             Inner* inner;
-            bool armed = true;
             explicit WaiterGuard(Inner* i) : inner(i) {}
             WaiterGuard(const WaiterGuard&) = delete;
             WaiterGuard& operator=(const WaiterGuard&) = delete;
             ~WaiterGuard() {
-                if (armed) {
-                    std::lock_guard<std::mutex> lock(inner->state_mu_);
-                    inner->state_.waiters -= 1;
-                }
+                std::lock_guard<std::mutex> lock(inner->state_mu_);
+                inner->state_.waiters -= 1;
             }
         };
 
@@ -379,7 +373,7 @@ private:
                 WaiterGuard wg(this);  // coverage-ignore: llvm-cov attributes this declaration's region to line 380
                 std::optional<double> wake_deadline;
                 if (left.has_value()) {
-                    wake_deadline = clock_->monotonic() + (*left > 0.0 ? *left : 0.0);
+                    wake_deadline = clock_->monotonic() + *left;  // *left > 0: the timeout check above threw otherwise
                 }
                 co_await notify_.wait(wake_deadline);
                 // wg decrements waiters on scope exit (normal resume or Task destruction).
@@ -741,20 +735,15 @@ private:
             }
         }
 
+        // `key` is always checked out: the only caller is acquire()'s borrow-failure path, which
+        // just took it.
         Task<void> destroy_by_key(T key, CloseReason reason) {
             std::optional<PooledConnection<T>> pooled;
             {
                 std::lock_guard<std::mutex> lock(state_mu_);
-                auto it = state_.checked_out.find(key);
-                if (it != state_.checked_out.end()) {
-                    pooled = std::move(it->second);
-                    state_.checked_out.erase(it);
-                }
+                pooled.emplace(std::move(state_.checked_out.extract(key).mapped()));
             }
-            if (pooled.has_value()) {
-                co_await destroy_detached(std::move(*pooled), reason);
-            }
-            co_return;
+            co_await destroy_detached(std::move(*pooled), reason);
         }
 
         Task<void> destroy_detached(PooledConnection<T> pooled, CloseReason reason) {

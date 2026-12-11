@@ -90,22 +90,16 @@ public:
         std::optional<CircuitOpenError> call_err;
         std::unique_lock<std::mutex> lock(mu_);
         auto transition = refresh();
-        switch (state_) {
-            case BreakerState::Open: {
-                // refresh() already moved us out of Open once recovery elapsed, so wait > 0.
-                double wait = std::max(0.0, cfg_.recovery_timeout - (clock_->monotonic() - opened_at_));
-                call_err.emplace(wait);
-                break;
-            }  // coverage-ignore: llvm-cov phantom region on the case-block closing brace
-            case BreakerState::HalfOpen:
-                if (probes_inflight_ >= cfg_.half_open_max_calls) {
-                    call_err.emplace(0.0);
-                } else {
-                    probes_inflight_ += 1;
-                }
-                break;
-            case BreakerState::Closed:
-                break;
+        if (state_ == BreakerState::Open) {
+            // refresh() already moved us out of Open once recovery elapsed, so wait > 0.
+            double wait = std::max(0.0, cfg_.recovery_timeout - (clock_->monotonic() - opened_at_));
+            call_err.emplace(wait);
+        } else if (state_ == BreakerState::HalfOpen) {
+            if (probes_inflight_ >= cfg_.half_open_max_calls) {
+                call_err.emplace(0.0);
+            } else {
+                probes_inflight_ += 1;
+            }
         }
         lock.unlock();
         emit(transition);
@@ -118,22 +112,17 @@ public:
     void record_success() {
         std::optional<std::pair<BreakerState, BreakerState>> transition;
         std::unique_lock<std::mutex> lock(mu_);
-        switch (state_) {
-            case BreakerState::Closed:
-                failures_ = 0;
-                break;
-            case BreakerState::HalfOpen:
-                if (probes_inflight_ > 0) {
-                    probes_inflight_ -= 1;
-                }
-                probe_successes_ += 1;
-                if (probe_successes_ >= cfg_.success_threshold) {
-                    transition = set_state(BreakerState::Closed);
-                }
-                break;
-            case BreakerState::Open:
-                break;
-        }
+        if (state_ == BreakerState::Closed) {
+            failures_ = 0;
+        } else if (state_ == BreakerState::HalfOpen) {
+            if (probes_inflight_ > 0) {
+                probes_inflight_ -= 1;
+            }
+            probe_successes_ += 1;
+            if (probe_successes_ >= cfg_.success_threshold) {
+                transition = set_state(BreakerState::Closed);
+            }
+        }  // Open: a late success from a call started before tripping; ignore.
         lock.unlock();
         emit(transition);
     }
@@ -142,20 +131,14 @@ public:
     void record_failure() {
         std::optional<std::pair<BreakerState, BreakerState>> transition;
         std::unique_lock<std::mutex> lock(mu_);
-        switch (state_) {
-            case BreakerState::Closed:
-                failures_ += 1;
-                if (failures_ >= cfg_.failure_threshold) {
-                    transition = set_state(BreakerState::Open);
-                }
-                break;
-            case BreakerState::HalfOpen:
+        if (state_ == BreakerState::Closed) {
+            failures_ += 1;
+            if (failures_ >= cfg_.failure_threshold) {
                 transition = set_state(BreakerState::Open);
-                break;
-            case BreakerState::Open:
-                // A late failure from a call started before tripping; ignore.
-                break;
-        }
+            }
+        } else if (state_ == BreakerState::HalfOpen) {
+            transition = set_state(BreakerState::Open);
+        }  // Open: a late failure from a call started before tripping; ignore.
         lock.unlock();
         emit(transition);
     }

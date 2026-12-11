@@ -15,6 +15,7 @@ TEST(BreakerTest, WireValuesAndConfig) {
     EXPECT_STREQ(breaker_state_value(BreakerState::Closed), "closed");
     EXPECT_STREQ(breaker_state_value(BreakerState::Open), "open");
     EXPECT_STREQ(breaker_state_value(BreakerState::HalfOpen), "half_open");
+    EXPECT_STREQ(breaker_state_value(static_cast<BreakerState>(99)), "");  // out-of-range fallback
 
     BreakerConfig c;
     EXPECT_EQ(c.failure_threshold, 5u);
@@ -184,4 +185,22 @@ TEST(BreakerTest, CallShortCircuitsWhenOpen) {
     EXPECT_NO_THROW(b.before_call());
     b.record_failure();
     EXPECT_THROW(b.call([]() { return 1; }), CircuitOpenError);
+}
+
+TEST(BreakerTest, HalfOpenBookkeepingWithNoProbeInflight) {
+    auto clock = std::make_shared<ManualClock>(0.0);
+    BreakerConfig cfg;
+    cfg.failure_threshold = 1;
+    cfg.recovery_timeout = 1.0;
+    cfg.success_threshold = 2;
+    CircuitBreaker b(cfg, clock);
+
+    b.record_failure();  // closed -> open
+    clock->advance(1.0);
+    ASSERT_EQ(b.state(), BreakerState::HalfOpen);
+    b.record_abort();    // half-open, no probe inflight: nothing to release
+    b.record_success();  // no probe inflight, counts 1/2
+    EXPECT_EQ(b.state(), BreakerState::HalfOpen);
+    b.record_success();  // 2/2 -> closed
+    EXPECT_EQ(b.state(), BreakerState::Closed);
 }

@@ -15,6 +15,7 @@ TEST(ConnectionTest, CloseReasonWireValues) {
     EXPECT_STREQ(close_reason_value(CloseReason::ResetFailed), "reset_failed");
     EXPECT_STREQ(close_reason_value(CloseReason::Discarded), "discarded");
     EXPECT_STREQ(close_reason_value(CloseReason::PoolClosed), "pool_closed");
+    EXPECT_STREQ(close_reason_value(static_cast<CloseReason>(99)), "");  // out-of-range fallback
 }
 
 TEST(ConnectionTest, PooledConnectionLifecycle) {

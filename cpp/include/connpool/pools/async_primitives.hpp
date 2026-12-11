@@ -344,10 +344,8 @@ public:
         }
 
         // Called by the condition when notifying this waiter.
+        // Only linked waiters are notified and notify unlinks them first, so this runs at most once.
         void wake_notified() {
-            if (fired_) {
-                return;  // coverage-ignore: single-resume guard; a notified waiter is unlinked and its timer cancelled, so no path wakes it twice
-            }  // coverage-ignore: brace of the unreachable guard above
             fired_ = true;
             notified_ = true;
             linked_ = false;
@@ -400,14 +398,7 @@ public:
 private:
     void link(WaitAwaiter* w) { waiters_.push_back(w); }
 
-    void unlink(WaitAwaiter* w) {
-        for (auto it = waiters_.begin(); it != waiters_.end(); ++it) {
-            if (*it == w) {
-                waiters_.erase(it);
-                return;
-            }
-        }
-    }
+    void unlink(WaitAwaiter* w) { std::erase(waiters_, w); }
 
     std::deque<WaitAwaiter*> waiters_;
 };
