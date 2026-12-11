@@ -14,8 +14,9 @@ test("dispatch calls each listener's hook", () => {
   const conn = new PooledConnection({}, 0);
   group.dispatch("onAcquired", conn, 1.5);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0]![0], conn);
-  assert.equal(calls[0]![1], 1.5);
+  assert.ok(calls[0]);
+  assert.equal(calls[0][0], conn);
+  assert.equal(calls[0][1], 1.5);
 });
 
 test("dispatch skips listeners missing the hook", () => {

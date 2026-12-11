@@ -26,7 +26,7 @@ test("one pool per key", async () => {
   });
   assert.equal(a1, a2);
   assert.deepEqual([...made].sort(), ["a", "b"]);
-  assert.equal(b!.key, "b");
+  assert.equal(b?.key, "b");
   assert.ok(!reg.closed);
 
   await reg.close();

@@ -26,7 +26,11 @@ test("lifetime jitter stays in range", () => {
   // deterministic rng cycling through a spread of [0,1) values
   let i = 0;
   const seq = [0, 0.25, 0.5, 0.75, 0.999, 0.1, 0.9];
-  const rng = () => seq[i++ % seq.length]!;
+  const rng = (): number => {
+    const v = seq[i++ % seq.length];
+    assert.ok(v !== undefined);
+    return v;
+  };
   for (let n = 0; n < 200; n++) {
     const c = newConnection({}, cfg, 0.0, rng);
     assert.ok(c.expiresAt !== null && c.expiresAt >= 90 && c.expiresAt <= 100);
