@@ -33,7 +33,7 @@ test("opens after consecutive failures", () => {
     caught = e as CircuitOpenError;
   }
   assert.ok(caught instanceof CircuitOpenError);
-  assert.ok(Math.abs(caught!.retryAfter - 10) < 0.01);
+  assert.ok(Math.abs(caught.retryAfter - 10) < 0.01);
 });
 
 test("success resets failure streak", () => {

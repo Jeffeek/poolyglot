@@ -132,7 +132,7 @@ test("validation and error discard", async (t) => {
     }),
     ConnReset,
   );
-  assert.ok(c!.closed);
+  assert.ok(c?.closed);
 });
 
 test("retry and breaker count one failure per logical acquire", async (t) => {
@@ -255,6 +255,7 @@ test("open racing close does not leak a maintenance loop", async (t) => {
   await openTask;
   assert.ok(pool.closed);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  // biome-ignore lint/suspicious/noExplicitAny: test reaches private pool internals (TS private is compile-time only)
   assert.equal((pool as any).maintTask, null);
   await delay(0.03); // a maintenance interval would have ticked
   assert.equal(pool.stats().size, 0);
@@ -585,6 +586,7 @@ test("cancel while registering does not leak", async (t) => {
   const task = pool.acquire({ signal: ctrl.signal });
   await built.promise; // parked inside create(); slot reserved
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  // biome-ignore lint/suspicious/noExplicitAny: test reaches private pool internals (TS private is compile-time only)
   const cond = (pool as any).cond;
   await cond.lock(); // force registerNew's lock to block
   proceed.resolve(); // create() returns -> task hits the contended lock
@@ -719,7 +721,7 @@ test("connection created during close is destroyed", async (t) => {
   pool = new AsyncConnectionPool(factory, quietConfig());
   t.after(() => pool.close().catch(() => {}));
   await assert.rejects(pool.acquire(), PoolClosedError);
-  assert.ok(made.length > 0 && made[0]!.closed);
+  assert.ok(made[0]?.closed);
 });
 
 test("warmup failure is not fatal", async (t) => {
@@ -749,13 +751,14 @@ test("warmup connection destroyed if closed during create", async (t) => {
   pool = new AsyncConnectionPool(factory, quietConfig({ minSize: 1 }));
   t.after(() => pool.close().catch(() => {}));
   await pool.open();
-  assert.ok(made.length > 0 && made[0]!.closed);
+  assert.ok(made[0]?.closed);
 });
 
 test("maintenance loop runs and survives errors", async (t) => {
   const { pool } = make(t, { maintenanceInterval: 0.01 });
   const calls: number[] = [];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  // biome-ignore lint/suspicious/noExplicitAny: test reaches private pool internals (TS private is compile-time only)
   (pool as any).runMaintenance = async () => {
     calls.push(1);
     throw new Error("sweep broke");
