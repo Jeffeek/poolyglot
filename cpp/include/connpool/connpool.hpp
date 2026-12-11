@@ -8,7 +8,7 @@
 #define CONNPOOL_CONNPOOL_HPP
 
 // The library version. Kept in lock-step with the repo-root VERSION file by release.sh.
-#define CONNPOOL_VERSION "1.0.19"
+#define CONNPOOL_VERSION "1.0.20"
 
 // core
 #include "connpool/core/clock.hpp"
