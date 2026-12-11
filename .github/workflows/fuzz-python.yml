@@ -18,7 +18,8 @@ concurrency:
 
 jobs:
   python:
-    runs-on: ubuntu-26.04
+    # 24.04: setup-clang installs the pinned clang-19 from the distro repos, which 26.04 doesn't carry.
+    runs-on: ubuntu-24.04
     steps:
       - name: Harden the runner
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
@@ -32,11 +33,14 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install clang/libFuzzer + Atheris
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y clang
-          pip install atheris
+      # Pinned Clang + libFuzzer runtime (same pin as the C++ CI), on PATH as bare clang/clang++.
+      - name: Set up Clang
+        uses: ./.github/actions/setup-clang
+        with:
+          tools: clang clang++
+
+      - name: Install Atheris
+        run: pip install atheris
 
       - name: Fuzz the async pool harness
         working-directory: python

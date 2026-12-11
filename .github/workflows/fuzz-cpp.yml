@@ -28,15 +28,13 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install Clang 19
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang-19 cmake ninja-build
+      - name: Set up Clang
+        uses: ./.github/actions/setup-clang
 
       - name: Build fuzz target
         working-directory: cpp/fuzz
         run: |
-          cmake -S . -B build -DCMAKE_CXX_COMPILER=clang++-19 -GNinja
+          cmake -S . -B build -DCMAKE_CXX_COMPILER="$CXX" -GNinja
           cmake --build build -j
 
       - name: Fuzz async_pool_fuzz

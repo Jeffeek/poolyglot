@@ -3,16 +3,29 @@ name: cpp
 on:
   push:
     branches: [main]
-    paths: ["cpp/**", ".github/workflows/cpp.yml"]
+    paths: ["cpp/**", ".github/workflows/cpp.yml", ".github/actions/codecov/**", ".github/actions/setup-clang/**"]
   pull_request:
-    paths: ["cpp/**", ".github/workflows/cpp.yml"]
+    paths: ["cpp/**", ".github/workflows/cpp.yml", ".github/actions/codecov/**", ".github/actions/setup-clang/**"]
+  # release.yml runs this before publishing (skip-coverage: true).
+  workflow_call:
+    inputs:
+      skip-coverage:
+        type: boolean
+        default: false
+    secrets:
+      STEP_SECURITY_API_KEY:
+        required: false
+      CODECOV_TOKEN:
+        required: false
 
 permissions:
   contents: read
 
 # A newer commit on the same ref cancels in-flight runs (PRs only; never cancel a main run).
+# Literal prefix: under workflow_call, github.workflow is the caller's name, so all eight
+# language workflows would share one group and cancel each other's pending runs.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: cpp-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
@@ -32,31 +45,30 @@ jobs:
         # "latest") so a green run always names its compiler. Bump the list ~every 6 months as new
         # Clang majors ship (LLVM has no LTS — a new major every release, supported until the next).
         clang: ["19", "21", "23"]
+        include:
+          - clang: "19"
+            gate: true  # the one leg that owns the 100% gate + Codecov upload
     steps:
-      - name: Harden the runner
+      - &harden
+        name: Harden the runner
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           use-policy-store: true
           api-key: ${{ secrets.STEP_SECURITY_API_KEY }}
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install Clang 19 + LLVM coverage tools (gated leg)
-        if: matrix.clang == '19'
-        run: |
-          sudo apt-get update
-          # Clang 19 is in Ubuntu 24.04's default repos. libclang-rt-19-dev provides
-          # libclang_rt.profile.a, which -fprofile-instr-generate links against (apt's clang-19
-          # package doesn't pull it in; the silkeh/clang image does).
-          sudo apt-get install -y --no-install-recommends clang-19 llvm-19 libclang-rt-19-dev cmake ninja-build
-          echo "CXX=clang++-19" >> "$GITHUB_ENV"
-          # run_tests.sh / lint.sh call bare llvm-cov / llvm-profdata / clang-tidy / clang-format.
-          for t in llvm-cov llvm-profdata clang-tidy clang-format; do
-            sudo ln -sf "/usr/bin/${t}-19" "/usr/local/bin/${t}"
-          done
+      # run_tests.sh calls bare llvm-cov / llvm-profdata.
+      - name: Set up Clang ${{ matrix.clang }} + LLVM coverage tools (gated leg)
+        if: matrix.gate
+        uses: ./.github/actions/setup-clang
+        with:
+          version: ${{ matrix.clang }}   # the leg's own major, never the action's default
+          tools: llvm-cov llvm-profdata
 
       - name: Install Clang ${{ matrix.clang }} (build-only leg)
-        if: matrix.clang != '19'
+        if: ${{ !matrix.gate }}
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends cmake ninja-build
@@ -78,41 +90,33 @@ jobs:
       # The 100% line gate runs only on the pinned Clang 19 leg (see the matrix note); the other
       # majors just run the suite. The gated leg owns coverage and the Codecov upload.
       - name: Tests + coverage gate (100% lines)
-        if: matrix.clang == '19'
+        if: matrix.gate
         run: bash run_tests.sh
 
       - name: Tests (build-only leg, no coverage gate)
-        if: matrix.clang != '19'
+        if: ${{ !matrix.gate }}
         run: ./build/connpool_tests
 
       - name: Upload coverage to Codecov
-        if: matrix.clang == '19'
-        uses: step-security/codecov-action@367bf7e789f1b8e452a759be81c791de8d69b2f6 # v7.1.1
+        if: matrix.gate && !inputs.skip-coverage
+        uses: ./.github/actions/codecov
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: cpp/lcov.info
-          flags: cpp
-          name: cpp
-          fail_ci_if_error: false
+          flag: cpp
 
   lint:
     runs-on: ubuntu-24.04
     steps:
-      - name: Harden the runner
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+      - *harden
+
+      - *checkout
+
+      # lint.sh calls bare clang-tidy / clang-format.
+      - name: Set up Clang 19 (clang-tidy + clang-format)
+        uses: ./.github/actions/setup-clang
         with:
-          use-policy-store: true
-          api-key: ${{ secrets.STEP_SECURITY_API_KEY }}
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Install Clang 19 toolchain (clang-tidy + clang-format)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang-19 clang-tidy-19 clang-format-19 cmake
-          for t in clang-tidy clang-format; do
-            sudo ln -sf "/usr/bin/${t}-19" "/usr/local/bin/${t}"
-          done
+          tools: clang-tidy clang-format
 
       - name: Lint gate (clang-tidy) + format report (warn-only)
         run: bash lint.sh

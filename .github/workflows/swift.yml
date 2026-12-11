@@ -3,16 +3,29 @@ name: swift
 on:
   push:
     branches: [main]
-    paths: ["swift/**", ".github/workflows/swift.yml"]
+    paths: ["swift/**", ".github/workflows/swift.yml", ".github/actions/codecov/**"]
   pull_request:
-    paths: ["swift/**", ".github/workflows/swift.yml"]
+    paths: ["swift/**", ".github/workflows/swift.yml", ".github/actions/codecov/**"]
+  # release.yml runs this before publishing (skip-coverage: true).
+  workflow_call:
+    inputs:
+      skip-coverage:
+        type: boolean
+        default: false
+    secrets:
+      STEP_SECURITY_API_KEY:
+        required: false
+      CODECOV_TOKEN:
+        required: false
 
 permissions:
   contents: read
 
 # A newer commit on the same ref cancels in-flight runs (PRs only; never cancel a main run).
+# Literal prefix: under workflow_call, github.workflow is the caller's name, so all eight
+# language workflows would share one group and cancel each other's pending runs.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: swift-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
@@ -32,14 +45,19 @@ jobs:
         # versions, so the strict 100% gate is only deterministic against one compiler — pinning the
         # patch keeps it from drifting within the 6.0 series. "6.4" just builds + runs the suite.
         swift: ["6.0.3", "6.4"]
+        include:
+          - swift: "6.0.3"
+            gate: true  # the one leg that owns the 100% gate + Codecov upload
     steps:
-      - name: Harden the runner
+      - &harden
+        name: Harden the runner
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           use-policy-store: true
           api-key: ${{ secrets.STEP_SECURITY_API_KEY }}
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Swift ${{ matrix.swift }}
         uses: SwiftyLab/setup-swift@d60245579ea3836a3f2fa65ebbe1e8891d577c76 # v1.10.0
         with:
@@ -51,34 +69,28 @@ jobs:
       # The 100% line gate runs only on the pinned 6.0.3 leg (see the matrix note); "6.4" just
       # runs the suite. The pinned leg owns coverage and the Codecov upload.
       - name: Tests + coverage gate (100% lines)
-        if: matrix.swift == '6.0.3'
+        if: matrix.gate
         run: bash run_tests.sh
       - name: Tests (6.4, no coverage gate)
-        if: matrix.swift == '6.4'
+        if: ${{ !matrix.gate }}
         run: swift test
 
       - name: Upload coverage to Codecov
-        if: matrix.swift == '6.0.3'
-        uses: step-security/codecov-action@367bf7e789f1b8e452a759be81c791de8d69b2f6 # v7.1.1
+        if: matrix.gate && !inputs.skip-coverage
+        uses: ./.github/actions/codecov
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: swift/lcov.info
-          flags: swift
-          name: swift
-          fail_ci_if_error: false
+          flag: swift
 
   lint:
     # See the test job: the ubuntu2404 Swift toolchain + SwiftLint need libxml2.so.2 (present on
     # 24.04, not on the 26.04 that ubuntu-latest now is).
     runs-on: ubuntu-24.04
     steps:
-      - name: Harden the runner
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
-        with:
-          use-policy-store: true
-          api-key: ${{ secrets.STEP_SECURITY_API_KEY }}
+      - *harden
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *checkout
       - name: Set up Swift
         uses: SwiftyLab/setup-swift@d60245579ea3836a3f2fa65ebbe1e8891d577c76 # v1.10.0
         with:

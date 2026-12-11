@@ -1,9 +1,14 @@
 version: 2
 
 updates:
-  # .NET / NuGet
+  # .NET / NuGet (one entry, one grouped PR across every project directory)
   - package-ecosystem: nuget
-    directory: /csharp
+    directories:
+      - /csharp
+      - /csharp/examples
+      - /csharp/src/ConnPool
+      - /csharp/tests/ConnPool.Tests
+      - /csharp/fuzz/ConnPool.Fuzz
     schedule:
       interval: weekly
       day: monday
@@ -60,7 +65,9 @@ updates:
 
   # Go / Go Modules
   - package-ecosystem: gomod
-    directory: /go
+    directories:
+      - /go
+      - /go/examples
     schedule:
       interval: weekly
       day: monday
@@ -115,9 +122,12 @@ updates:
           - minor
           - patch
 
-  # GitHub Actions
+  # GitHub Actions: workflows (/) AND the local composite actions, whose SHA pins Dependabot
+  # does not discover from / alone.
   - package-ecosystem: github-actions
-    directory: /
+    directories:
+      - /
+      - /.github/actions/*
     schedule:
       interval: weekly
       day: monday
@@ -133,28 +143,3 @@ updates:
         update-types:
           - minor
           - patch
-
-  - package-ecosystem: nuget
-    directory: /csharp/examples
-    schedule:
-      interval: weekly
-
-  - package-ecosystem: nuget
-    directory: /csharp/src/ConnPool
-    schedule:
-      interval: weekly
-
-  - package-ecosystem: nuget
-    directory: /csharp/tests/ConnPool.Tests
-    schedule:
-      interval: weekly
-
-  - package-ecosystem: gomod
-    directory: /go/examples
-    schedule:
-      interval: weekly
-
-  - package-ecosystem: nuget
-    directory: /csharp/fuzz/ConnPool.Fuzz
-    schedule:
-      interval: weekly
