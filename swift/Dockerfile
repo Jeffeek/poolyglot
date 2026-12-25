@@ -21,7 +21,7 @@
 #
 # (On Git Bash / MSYS set `MSYS_NO_PATHCONV=1` so the `-v`/`-w` paths are not mangled.)
 
-FROM swift:6.4.3-slim@sha256:a853e10adde026718366edbd52f9daf51cf242a5d51f6a74dd1f36da986cb5a0
+FROM swift:6.4.4-slim@sha256:0449fa8a9fde1b06d1db58c76bdf9bc0e843e4d61ef32ef1a56bce47c899dc6b
 
 # llvm-cov / llvm-profdata for the LCOV coverage gate in run_tests.sh.
 RUN apt-get update \
