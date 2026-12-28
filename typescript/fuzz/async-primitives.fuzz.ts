@@ -28,7 +28,7 @@
  *   5. No unhandled promise rejections escape a run.
  */
 import assert from "node:assert/strict";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { AsyncCondition, awaitShielded } from "../src/pools/async-primitives.js";
 
 interface TaskPlan {
